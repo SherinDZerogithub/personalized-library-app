@@ -13,7 +13,9 @@
         <input name="q" value="{{ $query }}" placeholder="Search your books or authors…">
         <button>Search</button>
     </form>
-    <div class="profile"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span><div>{{ $reader->name }}<small>Personal library</small></div></div>
+    <div class="profile"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span><div>{{ $reader->name }}<small>Personal library</small></div>
+        <form method="post" action="{{ route('logout') }}">@csrf<button class="link">Sign out</button></form>
+    </div>
 </header>
 <main>
     @if(session('success')) <div class="notice">{{ session('success') }}</div> @endif
@@ -34,12 +36,14 @@
                 <article class="book-card">
                     <div class="cover tone-{{ ($loop->index % 5) + 1 }}">
                         @if($book['cover_url'])<img src="{{ $book['cover_url'] }}" alt="">@else<span>{{ strtoupper(substr($book['title'], 0, 1)) }}</span><small>{{ $book['genre'] ?: 'Book' }}</small>@endif
+                        <a class="cover-details" href="{{ route('discover.show', $book['google_books_id']) }}">View details</a>
                     </div>
                     <div class="book-body">
                         <h3>{{ $book['title'] }}</h3>
                         <p>{{ $book['author'] ?: 'Unknown author' }}</p>
                         @if($book['published_year'])<small>{{ $book['published_year'] }}</small>@endif
-                        
+                        <a href="{{ route('discover.show', $book['google_books_id']) }}" class="details-button">View details →</a>
+
                         @if(in_array($book['google_books_id'] ?? '', $ownedGoogleIds, true))
                             <div style="margin-top:10px;"><span class="pill">In your library</span></div>
                         @else

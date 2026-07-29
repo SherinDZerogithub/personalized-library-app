@@ -21,6 +21,9 @@ Route::middleware('auth')->group(function () {
     Route::delete('/books/{book}', [LibraryController::class, 'destroy'])->name('books.destroy');
     Route::post('/recommendations/{book}', [LibraryController::class, 'addRecommendation'])->name('recommendations.add');
     Route::get('/search', [LibraryController::class, 'search'])->name('books.search');
+    Route::get('/discover/{googleBooksId}', [LibraryController::class, 'discoveryDetails'])
+        ->where('googleBooksId', '[A-Za-z0-9_-]+')
+        ->name('discover.show');
     Route::post('/books/import', [LibraryController::class, 'importFromSearch'])->name('books.import');
     Route::get('/books/{book}', [LibraryController::class, 'getBookDetails'])->name('books.show');
 });

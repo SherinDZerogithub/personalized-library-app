@@ -28,6 +28,14 @@ class LibraryController extends Controller
         return view('library', [
             'reader' => $reader,
             'books' => $query->get(),
+            'wishlistBooks' => $reader->books()
+                ->wherePivot('status', 'wishlist')
+                ->get(['books.id'])
+                ->map(fn (Book $book): array => [
+                    'id' => $book->id,
+                    'url' => route('books.show', $book),
+                ])
+                ->values(),
             'recommendations' => $recommendations->forUser($reader),
             'discoverRecommendations' => $recommendations->discoverForUser($reader),
             'trending' => $recommendations->getTrending(4),
@@ -172,6 +180,17 @@ class LibraryController extends Controller
         return redirect()->route('library.index')->with('success', "“{$book->title}” was added to your library.");
     }
 
+    public function discoveryDetails(string $googleBooksId, BookMetadataService $metadata): View
+    {
+        $book = $metadata->findByGoogleId($googleBooksId);
+        abort_if($book === null, 404);
+
+        return view('discovery-details', [
+            'book' => $book,
+            'reader' => auth()->user(),
+        ]);
+    }
+
     public function getBookDetails(Book $book, RecommendationService $recommendations): View
     {
         $reader = auth()->user();
@@ -184,6 +203,7 @@ class LibraryController extends Controller
             'userStatus' => $libraryBook?->pivot->status,
             'userRating' => $libraryBook?->pivot->rating,
             'currentPage' => $libraryBook?->pivot->current_page,
+            'readingProgress' => $libraryBook?->reading_progress,
             'reader' => $reader,
         ]);
     }

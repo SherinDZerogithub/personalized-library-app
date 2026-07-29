@@ -13,7 +13,9 @@
         <input name="q" placeholder="Search your books or authors…">
         <button>Search</button>
     </form>
-    <div class="profile"><span>{{ strtoupper(substr($book->owners->first()?->name ?? 'A', 0, 1)) }}</span><div>Book Details<small>Personal library</small></div></div>
+    <div class="profile"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span><div>{{ $reader->name }}<small>Personal library</small></div>
+        <form method="post" action="{{ route('logout') }}">@csrf<button class="link">Sign out</button></form>
+    </div>
 </header>
 <main>
     @if(session('success')) <div class="notice">{{ session('success') }}</div> @endif
@@ -44,17 +46,26 @@
                             <option value="{{ $s }}" @selected($userStatus === $s)>{{ ucfirst($s) }}</option>
                             @endforeach
                         </select>
-                        <select name="rating">
-                            <option value="">No rating</option>
-                            @foreach(range(1,5) as $n)
-                            <option value="{{ $n }}" @selected($userRating === $n)>{{ $n }} star</option>
-                            @endforeach
-                        </select>
+                        <fieldset class="rating-field">
+                            <legend>Your rating</legend>
+                            <div class="star-picker">
+                                @for($n = 5; $n >= 1; $n--)
+                                <input type="radio" name="rating" value="{{ $n }}" id="detail-rating-{{ $n }}" @checked($userRating === $n)>
+                                <label for="detail-rating-{{ $n }}"><span class="sr-only">{{ $n }} stars</span>★</label>
+                                @endfor
+                            </div>
+                            <input class="clear-rating-input" type="radio" name="rating" value="" id="detail-rating-0" @checked(!$userRating)>
+                            <label class="clear-rating" for="detail-rating-0">Clear rating</label>
+                        </fieldset>
                         @if($book->page_count)
                         <input type="number" name="current_page" value="{{ $currentPage }}" min="0" max="{{ $book->page_count }}" placeholder="Page">
                         @endif
                         <button class="primary small">Update</button>
                     </div>
+                    @if($userStatus === 'reading' && $book->page_count)
+                    <div class="progress-bar detail-progress"><div class="fill" style="width:{{ $readingProgress ?? 0 }}%"></div></div>
+                    <p class="progress-label">{{ $currentPage ?? 0 }} of {{ $book->page_count }} pages · {{ $readingProgress ?? 0 }}%</p>
+                    @endif
                 </form>
                 <form method="post" action="{{ route('books.destroy', $book) }}" style="margin-top:8px;">
                     @csrf @method('DELETE')
@@ -84,6 +95,7 @@
             <article class="book-card">
                 <div class="cover tone-{{ ($similar->id % 5) + 1 }}">
                     @if($similar->cover_url)<img src="{{ $similar->cover_url }}" alt="">@else<span>{{ strtoupper(substr($similar->title, 0, 1)) }}</span><small>{{ $similar->genre ?: 'Book' }}</small>@endif
+                    <a class="cover-details" href="{{ route('books.show', $similar) }}">View details</a>
                 </div>
                 <div class="book-body">
                     <h3>{{ $similar->title }}</h3>

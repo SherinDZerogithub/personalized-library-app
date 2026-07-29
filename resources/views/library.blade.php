@@ -13,7 +13,9 @@
         <input name="q" value="{{ request('q') }}" placeholder="Search books by title, author, or genre…">
         <button>Search</button>
     </form>
-    <div class="profile"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span><div>{{ $reader->name }}<small>Personal library</small></div></div>
+    <div class="profile"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span><div>{{ $reader->name }}<small>Personal library</small></div>
+        <form method="post" action="{{ route('logout') }}">@csrf<button class="link">Sign out</button></form>
+    </div>
 </header>
 <main>
     @if(session('success')) <div class="notice">{{ session('success') }}</div> @endif
@@ -22,7 +24,10 @@
 
     <section class="hero">
         <div><p class="eyebrow">YOUR READING SPACE</p><h1>Good afternoon, {{ explode(' ', $reader->name)[0] }}.</h1><p>Keep the stories you love close, and discover what to read next.</p></div>
-        <button class="primary" data-open-modal>＋ Add a book</button>
+        <div class="hero-actions">
+            <button class="ghost" data-surprise-me type="button">🎲 Surprise me</button>
+            <button class="primary" data-open-modal>＋ Add a book</button>
+        </div>
     </section>
 
     @if(isset($trending) && $trending->isNotEmpty())
@@ -33,6 +38,7 @@
             <article class="book-card">
                 <div class="cover tone-{{ ($book->id % 5) + 1 }}">
                     @if($book->cover_url)<img src="{{ $book->cover_url }}" alt="{{ $book->title }}">@else<span>{{ strtoupper(substr($book->title, 0, 1)) }}</span><small>{{ $book->genre ?: 'Book' }}</small>@endif
+                    <a class="cover-details" href="{{ route('books.show', $book) }}">View details</a>
                 </div>
                 <div class="book-body">
                     <h3>{{ $book->title }}</h3>
@@ -53,19 +59,45 @@
     </section>
 
     <section>
-        <div class="section-head"><div><p class="eyebrow">MY COLLECTION</p><h2>{{ request('status') ? ucfirst(request('status')) : 'Your library' }}</h2></div><span>{{ $books->count() }} {{ Str::plural('book', $books->count()) }}</span></div>
-        <div class="book-grid">
+        <div class="section-head">
+            <div><p class="eyebrow">MY COLLECTION</p><h2>{{ request('status') ? ucfirst(request('status')) : 'Your library' }}</h2></div>
+            <div class="section-head-right">
+                <span>{{ $books->count() }} {{ Str::plural('book', $books->count()) }}</span>
+                <div class="view-toggle" role="group" aria-label="Switch collection view">
+                    <button type="button" class="active" data-view-btn="grid">▦ Grid</button>
+                    <button type="button" data-view-btn="shelf">📚 Shelf</button>
+                </div>
+            </div>
+        </div>
+        <div class="book-grid" data-collection-grid>
             @forelse($books as $book)
-            <article class="book-card">
+            <article id="book-{{ $book->id }}" class="book-card tone-{{ ($book->id % 5) + 1 }}" data-status="{{ $book->pivot->status }}">
                 <div class="cover tone-{{ ($book->id % 5) + 1 }}">
                     @if($book->cover_url)<img src="{{ $book->cover_url }}" alt="">@else<span>{{ strtoupper(substr($book->title, 0, 1)) }}</span><small>{{ $book->genre ?: 'Book' }}</small>@endif
+                    <a class="cover-details" href="{{ route('books.show', $book) }}">View details</a>
                 </div>
+                <a class="spine-link" href="{{ route('books.show', $book) }}" aria-label="Open {{ $book->title }}">{{ $book->title }}</a>
                 <div class="book-body"><span class="pill">{{ $book->pivot->status }}</span><h3>{{ $book->title }}</h3><p>{{ $book->author ?: 'Unknown author' }}</p>
+                    @if($book->pivot->status === 'reading' && $book->page_count)
+                    <div class="progress-bar"><div class="fill" style="width:{{ $book->reading_progress ?? 0 }}%"></div></div>
+                    <p class="progress-label">{{ $book->pivot->current_page ?? 0 }} of {{ $book->page_count }} pages · {{ $book->reading_progress ?? 0 }}%</p>
+                    @endif
                     <div class="stars">{{ $book->pivot->rating ? str_repeat('★', $book->pivot->rating).str_repeat('☆', 5-$book->pivot->rating) : 'Not rated yet' }}</div>
+                    <a href="{{ route('books.show', $book) }}" class="details-button">View details →</a>
                     <details><summary>Edit details</summary>
                         <form method="post" action="{{ route('books.update', $book) }}">@csrf @method('PATCH')
                             <select name="status">@foreach(['reading','owned','wishlist'] as $s)<option value="{{ $s }}" @selected($book->pivot->status===$s)>{{ ucfirst($s) }}</option>@endforeach</select>
-                            <select name="rating"><option value="">No rating</option>@foreach(range(1,5) as $n)<option value="{{ $n }}" @selected($book->pivot->rating===$n)>{{ $n }} star</option>@endforeach</select>
+                            <fieldset class="rating-field">
+                                <legend>Your rating</legend>
+                                <div class="star-picker">
+                                @for($n = 5; $n >= 1; $n--)
+                                <input type="radio" name="rating" value="{{ $n }}" id="rating-{{ $book->id }}-{{ $n }}" @checked($book->pivot->rating === $n)>
+                                <label for="rating-{{ $book->id }}-{{ $n }}"><span class="sr-only">{{ $n }} stars</span>★</label>
+                                @endfor
+                                </div>
+                                <input class="clear-rating-input" type="radio" name="rating" value="" id="rating-{{ $book->id }}-0" @checked(!$book->pivot->rating)>
+                                <label class="clear-rating" for="rating-{{ $book->id }}-0">Clear rating</label>
+                            </fieldset>
                             @if($book->page_count)<input type="number" name="current_page" value="{{ $book->pivot->current_page }}" min="0" max="{{ $book->page_count }}" placeholder="Current page">@endif
                             <textarea name="notes" placeholder="Your notes…">{{ $book->pivot->notes }}</textarea><button class="primary small">Save</button>
                         </form>
@@ -88,17 +120,21 @@
             <article class="book-card">
                 <div class="cover tone-{{ ($loop->index % 5) + 1 }}">
                     @if($suggestion['cover_url'])<img src="{{ $suggestion['cover_url'] }}" alt="{{ $suggestion['title'] }}">@else<span>{{ strtoupper(substr($suggestion['title'], 0, 1)) }}</span><small>{{ $suggestion['genre'] ?: 'Book' }}</small>@endif
+                    <a class="cover-details" href="{{ route('discover.show', $suggestion['google_books_id']) }}">View details</a>
                 </div>
                 <div class="book-body">
                     @if($suggestion['genre'])<span class="pill">{{ $suggestion['genre'] }}</span>@endif
                     <h3>{{ $suggestion['title'] }}</h3>
                     <p>{{ $suggestion['author'] ?: 'Unknown author' }}</p>
-                    <form method="post" action="{{ route('books.import') }}">
-                        @csrf
-                        <input type="hidden" name="google_books_id" value="{{ $suggestion['google_books_id'] }}">
-                        <input type="hidden" name="status" value="wishlist">
-                        <button class="link">＋ Add to wishlist</button>
-                    </form>
+                    <div class="card-actions">
+                        <a class="link" href="{{ route('discover.show', $suggestion['google_books_id']) }}">View details →</a>
+                        <form method="post" action="{{ route('books.import') }}">
+                            @csrf
+                            <input type="hidden" name="google_books_id" value="{{ $suggestion['google_books_id'] }}">
+                            <input type="hidden" name="status" value="wishlist">
+                            <button class="link">＋ Add to wishlist</button>
+                        </form>
+                    </div>
                 </div>
             </article>
             @endforeach
@@ -111,6 +147,7 @@
         <div class="section-head"><div><p class="eyebrow">PICKED FOR YOU</p><h2>Your next good read</h2></div><p>Based on genres you’ve enjoyed</p></div>
         <div class="recommend-grid">@foreach($recommendations as $book)
             <article><div class="mini-cover tone-{{ ($book->id % 5) + 1 }}">{{ strtoupper(substr($book->title,0,1)) }}</div><div><span>{{ $book->genre }}</span><h3>{{ $book->title }}</h3><p>{{ $book->author }}</p>
+                <a href="{{ route('books.show', $book) }}" class="link">View details →</a>
                 <form method="post" action="{{ route('recommendations.add', $book) }}">@csrf<button class="link">＋ Add to wishlist</button></form></div></article>
         @endforeach</div>
     </section>
@@ -209,6 +246,57 @@ titleInput.addEventListener('input', () => {
 matchSelect.addEventListener('change', () => {
     if (matchSelect.value !== '') fillBook(matches[Number(matchSelect.value)]);
 });
+
+// Grid / shelf view toggle for the collection.
+const collectionGrid = document.querySelector('[data-collection-grid]');
+const viewButtons = document.querySelectorAll('[data-view-btn]');
+const setCollectionView = (view) => {
+    viewButtons.forEach((button) => {
+        const selected = button.dataset.viewBtn === view;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    collectionGrid.classList.toggle('shelf-view', view === 'shelf');
+};
+setCollectionView(localStorage.getItem('collection-view') === 'shelf' ? 'shelf' : 'grid');
+viewButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+        localStorage.setItem('collection-view', btn.dataset.viewBtn);
+        setCollectionView(btn.dataset.viewBtn);
+    });
+});
+
+// Surprise me: highlight a random wishlist book, then open it.
+const surpriseBtn = document.querySelector('[data-surprise-me]');
+const wishlistBooks = @json($wishlistBooks);
+const revealSurprise = (pick) => {
+    const card = document.querySelector(`#book-${pick.id}`);
+    if (!card) {
+        window.location.href = `{{ route('library.index') }}?surprise=${pick.id}#book-${pick.id}`;
+        return;
+    }
+    card.classList.remove('surprise-pick');
+    void card.offsetWidth;
+    card.classList.add('surprise-pick');
+    card.scrollIntoView({behavior: 'smooth', block: 'center', inline: 'center'});
+    setTimeout(() => { window.location.href = pick.url; }, 1500);
+};
+if (surpriseBtn) {
+    surpriseBtn.addEventListener('click', () => {
+        if (wishlistBooks.length === 0) {
+            surpriseBtn.textContent = '🎲 Nothing on your wishlist yet';
+            setTimeout(() => surpriseBtn.textContent = '🎲 Surprise me', 2200);
+            return;
+        }
+        surpriseBtn.disabled = true;
+        revealSurprise(wishlistBooks[Math.floor(Math.random() * wishlistBooks.length)]);
+    });
+}
+const requestedSurprise = Number(new URLSearchParams(window.location.search).get('surprise'));
+if (requestedSurprise) {
+    const pick = wishlistBooks.find((book) => book.id === requestedSurprise);
+    if (pick) setTimeout(() => revealSurprise(pick), 250);
+}
 </script>
 </body>
 </html>

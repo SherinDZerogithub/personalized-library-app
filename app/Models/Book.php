@@ -28,7 +28,7 @@ class Book extends Model
     public function owners(): BelongsToMany
     {
         return $this->belongsToMany(User::class)
-            ->withPivot(['status', 'rating', 'notes', 'started_at', 'finished_at'])
+            ->withPivot(['status', 'rating', 'notes', 'current_page', 'started_at', 'finished_at'])
             ->withTimestamps();
     }
 
@@ -41,10 +41,12 @@ class Book extends Model
     public function getReadingProgressAttribute(): ?float
     {
         $pivot = $this->pivot;
-        if (!$pivot || $pivot->status !== 'reading' || !$this->page_count) return null;
-        
-        $total = $this->page_count;
-        $current = $pivot->current_page ?? 0;
-        return $total > 0 ? round(($current / $total) * 100) : 0;
+        if (!$pivot || $pivot->status !== 'reading' || !$this->page_count) {
+            return null;
+        }
+
+        $progress = round((($pivot->current_page ?? 0) / $this->page_count) * 100);
+
+        return (float) min(100, max(0, $progress));
     }
 }
