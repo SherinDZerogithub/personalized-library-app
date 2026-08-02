@@ -14,6 +14,9 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        // Seed genres before creating the demo catalogue.
+        $this->call(GenreSeeder::class);
+
         $user = User::firstOrCreate(['email' => 'reader@leaf.local'], [
             'name' => 'Alex Reader', 'password' => 'local-library',
         ]);

@@ -24,4 +24,20 @@ document.addEventListener('DOMContentLoaded', () => {
             card.style.animationDelay = `${Math.min(i, 8) * 45}ms`;
         });
     }
+
+    // Page progress is relevant only while a book is actively being read.
+    document.querySelectorAll('form:has([data-reading-fields])').forEach((form) => {
+        const status = form.querySelector('select[name="status"]');
+        const readingFields = form.querySelectorAll('[data-reading-fields]');
+        if (!status) return;
+
+        const syncReadingFields = () => {
+            readingFields.forEach((field) => {
+                field.hidden = status.value !== 'reading';
+            });
+        };
+
+        status.addEventListener('change', syncReadingFields);
+        syncReadingFields();
+    });
 });

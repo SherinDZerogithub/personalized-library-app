@@ -30,8 +30,16 @@
         <div style="flex:1;">
             <h1 style="font:700 36px var(--serif);margin:0 0 8px;">{{ $book->title }}</h1>
             <p style="font-size:18px;color:var(--muted);">{{ $book->author ?: 'Unknown author' }}</p>
-            @if($book->genre)<span class="pill">{{ $book->genre }}</span>@endif
+            @php($detailGenres = $book->genres->pluck('name')->whenEmpty(fn ($genres) => $genres->merge(preg_split('/\s*,\s*/', $book->genre ?? '', -1, PREG_SPLIT_NO_EMPTY))))
+            @if($detailGenres->isNotEmpty())
+                <div class="genre-pills" aria-label="Book genres">
+                    @foreach($detailGenres as $genre)
+                        <span class="pill" style="--genre-color:{{ \App\Models\Genre::colorForName($genre) }}">{{ $genre }}</span>
+                    @endforeach
+                </div>
+            @endif
             @if($book->published_year)<span class="pill" style="margin-left:8px;">{{ $book->published_year }}</span>@endif
+            @if($book->isbn)<span class="pill" style="margin-left:8px;">ISBN: {{ $book->isbn }}</span>@endif
             
             @if($isOwned)
                 <div style="margin:20px 0;">
@@ -58,7 +66,10 @@
                             <label class="clear-rating" for="detail-rating-0">Clear rating</label>
                         </fieldset>
                         @if($book->page_count)
-                        <input type="number" name="current_page" value="{{ $currentPage }}" min="0" max="{{ $book->page_count }}" placeholder="Page">
+                        <label data-reading-fields @if($userStatus !== 'reading') hidden @endif>
+                            Current page
+                            <input type="number" name="current_page" value="{{ $currentPage }}" min="0" max="{{ $book->page_count }}" placeholder="Page">
+                        </label>
                         @endif
                         <button class="primary small">Update</button>
                     </div>
@@ -80,12 +91,10 @@
         </div>
     </div>
 
-    @if($book->description)
     <section>
         <h2 style="font:700 24px var(--serif);">About this book</h2>
-        <p style="line-height:1.8;color:var(--muted);">{{ $book->description }}</p>
+        <p style="line-height:1.8;color:var(--muted);">{{ $book->plain_description ?: 'No description is available for this edition.' }}</p>
     </section>
-    @endif
 
     @if($similarBooks->isNotEmpty())
     <section style="margin-top:48px;">

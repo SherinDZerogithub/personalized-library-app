@@ -193,6 +193,7 @@ dialog input:focus,dialog select:focus{outline:none;border-color:var(--moss);box
 .detail-meta{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
 .detail-meta span{background:var(--sage);border-radius:20px;padding:7px 14px;font-size:13px;font-weight:600;color:var(--moss-dark)}
 .detail-description{max-width:720px;color:var(--muted);line-height:1.8}
+.detail-copy>.genre-pills,.book-details .genre-pills{margin:12px 0}
 .detail-add{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:28px}
 .detail-add label{font-weight:700;color:var(--moss-dark)}
 .detail-add select{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--white);font-family:var(--sans)}

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Genre;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Log;
 
@@ -15,10 +16,12 @@ final readonly class BookMetadataService
             ->get('https://www.googleapis.com/books/v1/volumes', [
                 'q' => "isbn:{$isbn}", 
                 'key' => config('services.google_books.key'),
+                'maxAllowedMaturityRating' => 'not-mature',
+                'printType' => 'books',
             ]);
         
         $volume = $response->successful() ? $response->json('items.0') : null;
-        if (!is_array($volume)) {
+        if (!is_array($volume) || !$this->isFamilySafe($volume)) {
             Log::warning('Google Books API returned no results for ISBN: ' . $isbn);
             return null;
         }
@@ -38,14 +41,15 @@ final readonly class BookMetadataService
             'google_books_id' => $volume['id'] ?? null,
             'title' => $info['title'] ?? null,
             'author' => isset($info['authors']) ? implode(', ', $info['authors']) : null,
-            'description' => $info['description'] ?? null,
+            'description' => $this->cleanDescription($info['description'] ?? null),
             'cover_url' => $info['imageLinks']['thumbnail'] ?? 
                            $info['imageLinks']['smallThumbnail'] ?? null,
             'publisher' => $info['publisher'] ?? null,
             'published_year' => isset($info['publishedDate']) 
                 ? (int) substr($info['publishedDate'], 0, 4) 
                 : null,
-            'genre' => $info['categories'][0] ?? null,
+            'genre' => $this->genreLabel($info),
+            'genres' => $this->genres($info),
             'isbn' => $isbn13 ?? $isbn10 ?? $isbn,
         ];
     }
@@ -56,8 +60,10 @@ final readonly class BookMetadataService
         $response = $this->http->timeout(8)->retry(2, 200, throw: false)
             ->get('https://www.googleapis.com/books/v1/volumes', [
                 'q' => $query,
-                'maxResults' => $maxResults,
+                'maxResults' => min(40, max($maxResults, $maxResults * 3)),
                 'key' => config('services.google_books.key'),
+                'maxAllowedMaturityRating' => 'not-mature',
+                'printType' => 'books',
             ]);
 
         if (!$response->successful()) {
@@ -69,6 +75,10 @@ final readonly class BookMetadataService
         $results = [];
 
         foreach ($items as $item) {
+            if (!is_array($item) || !$this->isFamilySafe($item)) {
+                continue;
+            }
+
             $info = $item['volumeInfo'] ?? [];
             $industryIds = $info['industryIdentifiers'] ?? [];
             
@@ -84,16 +94,21 @@ final readonly class BookMetadataService
                 'google_books_id' => $item['id'] ?? null,
                 'title' => $info['title'] ?? 'Unknown Title',
                 'author' => isset($info['authors']) ? implode(', ', $info['authors']) : 'Unknown Author',
-                'description' => $info['description'] ?? null,
+                'description' => $this->cleanDescription($info['description'] ?? null),
                 'cover_url' => $info['imageLinks']['thumbnail'] ?? null,
                 'publisher' => $info['publisher'] ?? null,
                 'published_year' => isset($info['publishedDate']) 
                     ? (int) substr($info['publishedDate'], 0, 4) 
                     : null,
-                'genre' => $info['categories'][0] ?? null,
+                'genre' => $this->genreLabel($info),
+                'genres' => $this->genres($info),
                 'isbn' => $isbn,
                 'page_count' => $info['pageCount'] ?? null,
             ];
+
+            if (count($results) >= $maxResults) {
+                break;
+            }
         }
 
         return $results;
@@ -106,7 +121,7 @@ final readonly class BookMetadataService
                 'key' => config('services.google_books.key'),
             ]);
 
-        if (!$response->successful()) {
+        if (!$response->successful() || !$this->isFamilySafe($response->json())) {
             return null;
         }
 
@@ -124,13 +139,71 @@ final readonly class BookMetadataService
             'google_books_id' => $item['id'] ?? null,
             'title' => $info['title'] ?? 'Unknown Title',
             'author' => isset($info['authors']) ? implode(', ', $info['authors']) : 'Unknown Author',
-            'description' => $info['description'] ?? null,
+            'description' => $this->cleanDescription($info['description'] ?? null),
             'cover_url' => $info['imageLinks']['thumbnail'] ?? $info['imageLinks']['smallThumbnail'] ?? null,
             'publisher' => $info['publisher'] ?? null,
             'published_year' => isset($info['publishedDate']) ? (int) substr($info['publishedDate'], 0, 4) : null,
-            'genre' => $info['categories'][0] ?? null,
+            'genre' => $this->genreLabel($info),
+            'genres' => $this->genres($info),
             'isbn' => $isbn,
             'page_count' => $info['pageCount'] ?? null,
         ];
+    }
+
+    private function genres(array $info): array
+    {
+        return collect($info['categories'] ?? [])
+            ->filter(fn ($genre) => is_string($genre) && trim($genre) !== '')
+            ->flatMap(fn (string $genre) => preg_split('/\s*\/\s*/', trim($genre), -1, PREG_SPLIT_NO_EMPTY))
+            ->map(fn (string $genre) => trim($genre))
+            ->filter(fn (string $genre) => Genre::isAllowedName($genre))
+            ->reject(fn (string $genre) => mb_strtolower($genre) === 'general')
+            ->unique(fn (string $genre) => mb_strtolower($genre))
+            ->values()
+            ->all();
+    }
+
+    private function genreLabel(array $info): ?string
+    {
+        $genres = $this->genres($info);
+
+        return $genres === [] ? null : implode(', ', $genres);
+    }
+
+    private function cleanDescription(mixed $description): ?string
+    {
+        if (!is_string($description) || trim($description) === '') {
+            return null;
+        }
+
+        $withSpacing = preg_replace('/<\s*br\s*\/?\s*>|<\/\s*p\s*>/i', ' ', $description);
+        $plainText = html_entity_decode(strip_tags($withSpacing), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $plainText = trim(preg_replace('/\s+/u', ' ', $plainText) ?? '');
+
+        return $plainText !== '' ? $plainText : null;
+    }
+
+    private function isFamilySafe(array $item): bool
+    {
+        $info = $item['volumeInfo'] ?? [];
+        $maturityRating = mb_strtolower((string) ($info['maturityRating'] ?? ''));
+        if ($maturityRating === 'mature') {
+            return false;
+        }
+
+        $blockedSubjects = [
+            'erotica',
+            'erotic literature',
+            'pornography',
+            'sex instruction',
+        ];
+
+        return collect($info['categories'] ?? [])
+            ->flatMap(fn ($category) => is_string($category)
+                ? preg_split('/\s*\/\s*/', $category, -1, PREG_SPLIT_NO_EMPTY)
+                : [])
+            ->map(fn (string $category) => mb_strtolower(trim($category)))
+            ->intersect($blockedSubjects)
+            ->isEmpty();
     }
 }

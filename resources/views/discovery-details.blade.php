@@ -28,13 +28,24 @@
             @endif
         </div>
         <div class="detail-copy">
-            @if($book['genre']) <span class="pill">{{ $book['genre'] }}</span> @endif
+            @if(!empty($book['genres']))
+                <div class="genre-pills" aria-label="Book genres">
+                    @foreach($book['genres'] as $genre)
+                        <span class="pill" style="--genre-color:{{ \App\Models\Genre::colorForName($genre) }}">{{ $genre }}</span>
+                    @endforeach
+                </div>
+            @elseif($book['genre'])
+                <div class="genre-pills" aria-label="Book genres">
+                    @foreach(preg_split('/\s*,\s*/', $book['genre'], -1, PREG_SPLIT_NO_EMPTY) as $genre)
+                        <span class="pill" style="--genre-color:{{ \App\Models\Genre::colorForName($genre) }}">{{ $genre }}</span>
+                    @endforeach
+                </div>
+            @endif
             <h1>{{ $book['title'] }}</h1>
             <p class="detail-author">by {{ $book['author'] ?: 'Unknown author' }}</p>
             <div class="detail-meta">
                 @if($book['publisher']) <span>{{ $book['publisher'] }}</span> @endif
                 @if($book['published_year']) <span>{{ $book['published_year'] }}</span> @endif
-                @if($book['page_count']) <span>{{ $book['page_count'] }} pages</span> @endif
             </div>
             @if($book['description'])
                 <p class="detail-description">{{ $book['description'] }}</p>

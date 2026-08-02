@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Book;
+use App\Models\Genre;
 use App\Models\User;
+use App\Services\RecommendationService;
+use Database\Seeders\GenreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
@@ -52,6 +55,28 @@ class ExampleTest extends TestCase
         $this->get('/')->assertOk()->assertSee('Your library');
     }
 
+    public function test_first_time_users_see_a_guided_onboarding_state(): void
+    {
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Start your first book')
+            ->assertSee('Add a book in seconds')
+            ->assertSee('Welcome to Leaf');
+    }
+
+    public function test_genres_can_be_seeded_repeatedly_and_render_as_an_interactive_cloud(): void
+    {
+        $this->seed(GenreSeeder::class);
+        $this->seed(GenreSeeder::class);
+
+        $this->assertSame(34, Genre::count());
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Find your next world')
+            ->assertSee('Show Art &amp; Design books in your collection', false)
+            ->assertSee(route('library.index', ['genre' => 'art-design']), false);
+    }
+
     public function test_a_book_can_be_added_and_updated(): void
     {
         $this->post('/books', [
@@ -81,6 +106,43 @@ class ExampleTest extends TestCase
         ]);
     }
 
+    public function test_re_adding_the_same_title_and_author_reuses_the_existing_book(): void
+    {
+        $this->post('/books', [
+            'title' => 'Duplicate Book',
+            'author' => 'Same Author',
+            'genre' => 'Fiction',
+            'status' => 'wishlist',
+        ])->assertRedirect();
+
+        $this->post('/books', [
+            'title' => 'Duplicate Book',
+            'author' => 'Same Author',
+            'genre' => 'Fiction',
+            'status' => 'reading',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame(1, Book::where('title', 'Duplicate Book')->count());
+        $this->assertDatabaseHas('book_user', [
+            'book_id' => Book::where('title', 'Duplicate Book')->value('id'),
+            'user_id' => $this->reader->id,
+            'status' => 'reading',
+        ]);
+    }
+
+    public function test_a_user_cannot_update_or_delete_a_book_they_do_not_own(): void
+    {
+        $otherUser = User::factory()->create();
+        $book = Book::create(['title' => 'Someone Else Book']);
+        $otherUser->books()->attach($book, ['status' => 'owned']);
+
+        $this->patch("/books/{$book->id}", [
+            'status' => 'wishlist',
+        ])->assertForbidden();
+
+        $this->delete("/books/{$book->id}")->assertForbidden();
+    }
+
     public function test_reading_progress_and_new_controls_are_rendered(): void
     {
         $book = Book::create(['title' => 'Progress Book', 'page_count' => 200]);
@@ -100,6 +162,24 @@ class ExampleTest extends TestCase
             ->assertOk()
             ->assertSee('50 of 200 pages · 25%')
             ->assertSee('detail-rating-5');
+    }
+
+    public function test_page_fields_are_limited_to_books_being_read(): void
+    {
+        $reading = Book::create(['title' => 'Reading Book', 'page_count' => 200]);
+        $owned = Book::create(['title' => 'Owned Book', 'page_count' => 300]);
+        $this->reader->books()->attach($reading, ['status' => 'reading', 'current_page' => 25]);
+        $this->reader->books()->attach($owned, ['status' => 'owned']);
+
+        $library = $this->get('/')->assertOk();
+        $library->assertDontSee('name="page_count"', false);
+        $library->assertSee('data-reading-fields', false);
+        $library->assertSee('hidden >Current page', false);
+
+        $this->get("/books/{$owned->id}")
+            ->assertOk()
+            ->assertSee('hidden >', false)
+            ->assertDontSee('300 pages');
     }
 
     public function test_reading_progress_is_clamped_and_inverse_pivot_loads_current_page(): void
@@ -123,7 +203,48 @@ class ExampleTest extends TestCase
         $this->reader->books()->attach($book, ['status' => 'owned']);
 
         $this->get('/')->assertOk()->assertSee('Popular in the community')->assertSee($book->title);
-        $this->get("/books/{$book->id}")->assertOk()->assertSee($book->title);
+        $this->get("/books/{$book->id}")
+            ->assertOk()
+            ->assertSee($book->title)
+            ->assertSee('About this book')
+            ->assertSee('No description is available for this edition.');
+    }
+
+    public function test_book_details_render_api_description_html_as_clean_text(): void
+    {
+        $book = Book::create([
+            'title' => 'Formatted Description',
+            'description' => '<b>A bold opening.</b><br><br>An <i>interesting</i> ending &amp; more.',
+        ]);
+        $this->reader->books()->attach($book, ['status' => 'wishlist']);
+
+        $this->get("/books/{$book->id}")
+            ->assertOk()
+            ->assertSee('A bold opening. An interesting ending &amp; more.', false)
+            ->assertDontSee('&lt;b&gt;', false)
+            ->assertDontSee('&lt;br&gt;', false);
+    }
+
+    public function test_book_details_show_genres_as_separate_pills(): void
+    {
+        $book = Book::create([
+            'title' => 'Multi Genre Details',
+            'genre' => 'Fantasy, Adventure',
+        ]);
+        $fantasy = Genre::findOrCreateByName('Fantasy');
+        $adventure = Genre::findOrCreateByName('Adventure');
+        $book->genres()->attach([
+            $fantasy->id => ['primary' => true],
+            $adventure->id => ['primary' => false],
+        ]);
+        $this->reader->books()->attach($book, ['status' => 'wishlist']);
+
+        $this->get("/books/{$book->id}")
+            ->assertOk()
+            ->assertSee('<span class="pill"', false)
+            ->assertSee('Fantasy')
+            ->assertSee('Adventure')
+            ->assertDontSee('>Fantasy, Adventure</span>', false);
     }
 
     public function test_google_books_can_be_searched_and_imported(): void
@@ -161,6 +282,72 @@ class ExampleTest extends TestCase
         ]);
     }
 
+    public function test_selected_google_book_saves_complete_metadata_and_survives_refresh(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes/complete-123*' => Http::response([
+                'id' => 'complete-123',
+                'volumeInfo' => [
+                    'title' => 'Complete Remote Book',
+                    'authors' => ['API Author'],
+                    'description' => '<b>A complete description.</b>',
+                    'pageCount' => 412,
+                    'industryIdentifiers' => [['type' => 'ISBN_13', 'identifier' => '9781234567890']],
+                ],
+            ]),
+        ]);
+
+        $this->post('/books', [
+            'title' => 'Complete Remote Book',
+            'google_books_id' => 'complete-123',
+            'status' => 'wishlist',
+        ])->assertRedirect();
+
+        $book = Book::where('google_books_id', 'complete-123')->firstOrFail();
+        $this->assertSame('A complete description.', $book->description);
+        $this->assertSame(412, $book->page_count);
+
+        $this->get("/books/{$book->id}")
+            ->assertOk()
+            ->assertSee('A complete description.');
+    }
+
+    public function test_reimport_repairs_missing_metadata_without_duplicate_books(): void
+    {
+        $book = Book::create([
+            'title' => 'Partial Book',
+            'google_books_id' => 'partial-123',
+        ]);
+
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes/partial-123*' => Http::response([
+                'id' => 'partial-123',
+                'volumeInfo' => [
+                    'title' => 'Partial Book',
+                    'description' => 'Now complete.',
+                    'pageCount' => 225,
+                ],
+            ]),
+        ]);
+
+        $this->post('/books/import', [
+            'google_books_id' => 'partial-123',
+            'status' => 'reading',
+        ])->assertRedirect('/');
+
+        $this->assertSame(1, Book::where('google_books_id', 'partial-123')->count());
+        $this->assertDatabaseHas('books', [
+            'id' => $book->id,
+            'description' => 'Now complete.',
+            'page_count' => 225,
+        ]);
+        $this->assertDatabaseHas('book_user', [
+            'user_id' => $this->reader->id,
+            'book_id' => $book->id,
+            'status' => 'reading',
+        ]);
+    }
+
     public function test_book_metadata_can_be_suggested_from_a_title(): void
     {
         Http::fake([
@@ -171,6 +358,7 @@ class ExampleTest extends TestCase
                         'title' => 'The Suggested Book',
                         'authors' => ['Right Author'],
                         'industryIdentifiers' => [['type' => 'ISBN_13', 'identifier' => '9781234567890']],
+                        'categories' => ['Fantasy', 'Young Adult'],
                     ],
                 ]],
             ]),
@@ -179,9 +367,139 @@ class ExampleTest extends TestCase
         $this->getJson('/books/metadata?title=Suggested')
             ->assertOk()
             ->assertJsonPath('books.0.author', 'Right Author')
-            ->assertJsonPath('books.0.isbn', '9781234567890');
+            ->assertJsonPath('books.0.isbn', '9781234567890')
+            ->assertJsonPath('books.0.genre', 'Fantasy, Young Adult')
+            ->assertJsonPath('books.0.genres.0', 'Fantasy')
+            ->assertJsonPath('books.0.genres.1', 'Young Adult');
 
-        Http::assertSent(fn ($request) => $request['q'] === 'intitle:Suggested');
+        Http::assertSent(fn($request) => $request['q'] === 'intitle:Suggested');
+    }
+
+    public function test_google_taxonomy_paths_are_split_into_useful_genres(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::response([
+                'items' => [[
+                    'id' => 'taxonomy-123',
+                    'volumeInfo' => [
+                        'title' => 'Halloween Family Story',
+                        'categories' => [
+                            'Juvenile Fiction / Family / General',
+                            'Juvenile Fiction / Holidays & Celebrations / Halloween',
+                        ],
+                    ],
+                ]],
+            ]),
+        ]);
+
+        $this->getJson('/books/metadata?title=Halloween')
+            ->assertOk()
+            ->assertJsonPath('books.0.genres', [
+                'Juvenile Fiction',
+                'Family',
+                'Holidays & Celebrations',
+                'Halloween',
+            ])
+            ->assertJsonPath(
+                'books.0.genre',
+                'Juvenile Fiction, Family, Holidays & Celebrations, Halloween'
+            );
+    }
+
+    public function test_google_books_search_excludes_mature_and_adult_only_results(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::response([
+                'items' => [
+                    [
+                        'id' => 'mature-123',
+                        'volumeInfo' => [
+                            'title' => 'Mature Result',
+                            'maturityRating' => 'MATURE',
+                            'categories' => ['Fiction'],
+                        ],
+                    ],
+                    [
+                        'id' => 'adult-subject-123',
+                        'volumeInfo' => [
+                            'title' => 'Adult Subject Result',
+                            'maturityRating' => 'NOT_MATURE',
+                            'categories' => ['Fiction / Erotica'],
+                        ],
+                    ],
+                    [
+                        'id' => 'safe-123',
+                        'volumeInfo' => [
+                            'title' => 'Safe Result',
+                            'maturityRating' => 'NOT_MATURE',
+                            'categories' => ['Juvenile Fiction'],
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->getJson('/books/metadata?title=Result')
+            ->assertOk()
+            ->assertJsonCount(1, 'books')
+            ->assertJsonPath('books.0.title', 'Safe Result');
+
+        Http::assertSent(
+            fn($request) =>
+            $request['maxAllowedMaturityRating'] === 'not-mature'
+                && $request['printType'] === 'books'
+        );
+    }
+
+    public function test_a_mature_google_volume_cannot_be_opened_or_imported(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes/mature-volume*' => Http::response([
+                'id' => 'mature-volume',
+                'volumeInfo' => [
+                    'title' => 'Blocked Mature Book',
+                    'maturityRating' => 'MATURE',
+                ],
+            ]),
+        ]);
+
+        $this->get('/discover/mature-volume')->assertNotFound();
+        $this->post('/books/import', [
+            'google_books_id' => 'mature-volume',
+            'status' => 'wishlist',
+        ])->assertRedirect()->assertSessionHas('error');
+        $this->assertDatabaseMissing('books', ['google_books_id' => 'mature-volume']);
+    }
+
+    public function test_all_extracted_genres_are_linked_to_an_imported_book(): void
+    {
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes/multi-genre*' => Http::response([
+                'id' => 'multi-genre',
+                'volumeInfo' => [
+                    'title' => 'Many Worlds',
+                    'authors' => ['Genre Author'],
+                    'categories' => ['Fantasy', 'Young Adult', 'Adventure'],
+                ],
+            ]),
+        ]);
+
+        $this->post('/books/import', [
+            'google_books_id' => 'multi-genre',
+            'status' => 'wishlist',
+        ])->assertRedirect('/');
+
+        $book = Book::where('google_books_id', 'multi-genre')->firstOrFail();
+        $this->assertSame(
+            ['Fantasy', 'Young Adult', 'Adventure'],
+            $book->genres()->orderBy('book_genre.id')->pluck('name')->all()
+        );
+        $this->assertSame('Fantasy, Young Adult, Adventure', $book->genre);
+        $this->assertDatabaseHas('book_genre', [
+            'book_id' => $book->id,
+            'genre_id' => $book->genres()->where('name', 'Fantasy')->firstOrFail()->id,
+            'primary' => true,
+        ]);
     }
 
     public function test_recommendations_are_discovered_from_saved_genres(): void
@@ -209,7 +527,42 @@ class ExampleTest extends TestCase
             ->assertSee('A New Fantasy Read')
             ->assertSee('Add to wishlist');
 
-        Http::assertSent(fn ($request) => $request['q'] === 'subject:Fantasy');
+        Http::assertSent(fn($request) => $request['q'] === 'subject:Fantasy');
+    }
+
+    public function test_discovery_rejects_google_results_from_unrelated_genres(): void
+    {
+        Cache::flush();
+        Http::fake([
+            'www.googleapis.com/books/v1/volumes*' => Http::response([
+                'items' => [
+                    [
+                        'id' => 'unrelated-criticism',
+                        'volumeInfo' => [
+                            'title' => 'Unrelated Criticism',
+                            'categories' => ['Literary Criticism'],
+                        ],
+                    ],
+                    [
+                        'id' => 'matching-halloween',
+                        'volumeInfo' => [
+                            'title' => 'A Matching Halloween Story',
+                            'categories' => ['Juvenile Fiction / Holidays & Celebrations / Halloween'],
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $book = Book::create([
+            'title' => 'My Halloween Book',
+            'genre' => 'Juvenile Fiction / Holidays & Celebrations / Halloween',
+        ]);
+        $this->reader->books()->attach($book, ['status' => 'reading']);
+
+        $response = $this->get('/')->assertOk();
+        $response->assertSee('A Matching Halloween Story');
+        $response->assertDontSee('Unrelated Criticism');
     }
 
     public function test_a_discovered_book_has_a_details_page(): void
@@ -247,7 +600,7 @@ class ExampleTest extends TestCase
         $this->patch("/books/{$privateBook->id}", [
             'status' => 'owned',
             'notes' => 'Changed by another user',
-        ])->assertNotFound();
+        ])->assertForbidden();
 
         $this->assertDatabaseHas('book_user', [
             'user_id' => $other->id,
@@ -255,5 +608,58 @@ class ExampleTest extends TestCase
             'status' => 'reading',
             'notes' => 'Private notes',
         ]);
+    }
+
+    public function test_logging_in_as_different_users_keeps_their_libraries_isolated(): void
+    {
+        $first = User::factory()->create(['password' => 'password123']);
+        $second = User::factory()->create(['password' => 'password123']);
+        $firstBook = Book::create(['title' => 'First User Only']);
+        $secondBook = Book::create(['title' => 'Second User Only']);
+        $first->books()->attach($firstBook, ['status' => 'owned']);
+        $second->books()->attach($secondBook, ['status' => 'reading']);
+
+        auth()->logout();
+        $this->post('/login', [
+            'email' => $first->email,
+            'password' => 'password123',
+        ])->assertRedirect('/');
+        $this->get('/')
+            ->assertSee('id="book-' . $firstBook->id . '"', false)
+            ->assertDontSee('id="book-' . $secondBook->id . '"', false);
+
+        $this->post('/logout')->assertRedirect('/login');
+        $this->post('/login', [
+            'email' => $second->email,
+            'password' => 'password123',
+        ])->assertRedirect('/');
+        $this->get('/')
+            ->assertSee('id="book-' . $secondBook->id . '"', false)
+            ->assertDontSee('id="book-' . $firstBook->id . '"', false);
+    }
+
+    public function test_cached_genre_recommendations_are_isolated_by_user(): void
+    {
+        $genre = Genre::create([
+            'name' => 'Cache Test',
+            'slug' => 'cache-test',
+            'icon' => 'C',
+            'color' => '#123456',
+        ]);
+        $first = User::factory()->create();
+        $second = User::factory()->create();
+        $firstBook = Book::create(['title' => 'Owned By First']);
+        $secondBook = Book::create(['title' => 'Owned By Second']);
+        $firstBook->genres()->attach($genre, ['primary' => true]);
+        $secondBook->genres()->attach($genre, ['primary' => true]);
+        $first->books()->attach($firstBook);
+        $second->books()->attach($secondBook);
+
+        $service = app(RecommendationService::class);
+        $this->actingAs($first);
+        $this->assertSame([$secondBook->id], $service->forGenre($genre)->pluck('id')->all());
+
+        $this->actingAs($second);
+        $this->assertSame([$firstBook->id], $service->forGenre($genre)->pluck('id')->all());
     }
 }
