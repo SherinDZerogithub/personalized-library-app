@@ -4,6 +4,19 @@ import './bootstrap';
 document.addEventListener('DOMContentLoaded', () => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    // Let the little owner-count eyes follow the pointer without moving beyond the eye.
+    const ownerEyes = document.querySelectorAll('.owner-count svg');
+    if (ownerEyes.length && !prefersReducedMotion) {
+        document.addEventListener('pointermove', (event) => {
+            ownerEyes.forEach((eye) => {
+                const box = eye.getBoundingClientRect();
+                const angle = Math.atan2(event.clientY - (box.top + box.height / 2), event.clientX - (box.left + box.width / 2));
+                eye.style.setProperty('--eye-x', `${Math.cos(angle) * 1.8}px`);
+                eye.style.setProperty('--eye-y', `${Math.sin(angle) * 1.8}px`);
+            });
+        }, { passive: true });
+    }
+
     document.querySelectorAll('.stats strong').forEach((el) => {
         const target = parseInt(el.textContent, 10);
         if (Number.isNaN(target) || prefersReducedMotion) return;

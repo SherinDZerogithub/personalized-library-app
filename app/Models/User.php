@@ -3,11 +3,13 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Http\Helpers\LibraryHelper;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class User extends Authenticatable
@@ -25,6 +27,8 @@ class User extends Authenticatable
         'password',
         'latitude',
         'longitude',
+        'reading_goal',
+        'bio',
     ];
 
     /**
@@ -63,33 +67,111 @@ class User extends Authenticatable
     }
 
     /**
+     * Get books the user has read.
+     * Note: 'owned' status is used to signify a finished book.
+     */
+    public function readBooks(): BelongsToMany
+    {
+        return $this->books()->wherePivot('status', 'owned');
+    }
+
+    /**
+     * Get books the user is currently reading.
+     */
+    public function readingBooks(): BelongsToMany
+    {
+        return $this->books()->wherePivot('status', 'reading');
+    }
+
+    /**
+     * Get books on the user's wishlist.
+     */
+    public function wishlistBooks(): BelongsToMany
+    {
+        return $this->books()->wherePivot('status', 'wishlist');
+    }
+
+    /**
+     * The users that this user is following.
+     */
+    public function following(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'user_follower', 'follower_id', 'user_id')
+            ->withTimestamps();
+    }
+
+    /**
+     * The users that follow this user.
+     */
+    public function followers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'user_follower', 'user_id', 'follower_id')
+            ->withTimestamps();
+    }
+
+    /**
      * Get user's reading progress stats
      */
     public function getReadingStatsAttribute(): array
     {
-        $totalBooks = $this->books()->count();
-        $finishedBooks = $this->books()->wherePivot('status', 'owned')->count();
-        $readingNow = $this->books()->wherePivot('status', 'reading')->count();
-        $wishlist = $this->books()->wherePivot('status', 'wishlist')->count();
+        // Eager load all books with pivot data to reduce N+1 queries
+        $userBooks = $this->books()->get();
+
+        $totalBooks = $userBooks->count();
+        // Assuming 'owned' status signifies a finished book. Adjust if your logic differs.
+        $finishedBooks = $userBooks->where('pivot.status', 'owned')->count();
+        $readingNow = $userBooks->where('pivot.status', 'reading')->count();
+        $wishlist = $userBooks->where('pivot.status', 'wishlist')->count();
 
         // Average rating for books user has rated
-        $ratedBooks = $this->books()->wherePivotNotNull('rating')->get();
+        $ratedBooks = $userBooks->whereNotNull('pivot.rating');
         $avgRating = $ratedBooks->isNotEmpty()
             ? round($ratedBooks->avg('pivot.rating'), 1)
             : 0;
 
-        // Pages read
-        $pagesRead = $this->books()
-            ->wherePivotNotNull('current_page')
-            ->get()
-            ->sum('pivot.current_page');
+        // Total pages read across all books (sum of current_page for all entries)
+        $pagesRead = $userBooks->sum('pivot.current_page');
+
+        // Calculate completion rate: percentage of owned books that are finished
+        $completionRate = $totalBooks > 0 ? round(($finishedBooks / $totalBooks) * 100, 1) : 0;
+
+        // Calculate average pages per day for finished books
+        $avgPagesPerDay = 0;
+        $finishedAndDatedBooks = $userBooks->filter(function ($book) {
+            return $book->pivot->status === 'owned' && $book->pivot->started_at && $book->pivot->finished_at && $book->page_count;
+        });
+
+        if ($finishedAndDatedBooks->isNotEmpty()) {
+            $totalDaysReading = 0;
+            $totalFinishedPages = 0;
+
+            foreach ($finishedAndDatedBooks as $book) {
+                $startedAt = Carbon::parse($book->pivot->started_at);
+                $finishedAt = Carbon::parse($book->pivot->finished_at);
+
+                // Ensure finished_at is after started_at to avoid negative days
+                if ($finishedAt->greaterThan($startedAt)) {
+                    $days = $startedAt->diffInDays($finishedAt);
+                    // Add 1 to days to include both start and end day, or adjust based on desired logic
+                    $totalDaysReading += ($days > 0 ? $days : 1);
+                    $totalFinishedPages += $book->page_count;
+                }
+            }
+
+            if ($totalDaysReading > 0) {
+                $avgPagesPerDay = round($totalFinishedPages / $totalDaysReading, 1);
+            }
+        }
 
         return [
             'total' => $totalBooks,
             'finished' => $finishedBooks,
+            // New stat: Completion Rate
+            'completion_rate' => $completionRate,
             'reading' => $readingNow,
             'wishlist' => $wishlist,
             'avg_rating' => $avgRating,
+            'avg_pages_per_day' => $avgPagesPerDay,
             'pages_read' => $pagesRead,
         ];
     }
@@ -99,30 +181,23 @@ class User extends Authenticatable
      */
     public function getFavoriteGenresAttribute(): Collection
     {
-        return $this->books()
+        // Optimize by performing aggregation in the database for better performance
+        return $this->books() // Start from the user's books
             ->wherePivotNotNull('rating')
-            ->wherePivot('rating', '>=', 4)
-            ->whereHas('genres')
-            ->with('genres')
-            ->get()
-            ->pluck('genres')
-            ->flatten()
-            ->map(fn($genre) => [
-                'name' => $genre->name,
-                'icon' => $genre->icon,
-                'color' => $genre->color,
-                'count' => 1,
-            ])
-            ->groupBy('name')
-            ->map(fn($group) => [
-                'name' => $group->first()['name'],
-                'icon' => $group->first()['icon'],
-                'color' => $group->first()['color'],
-                'count' => $group->sum('count'),
-            ])
-            ->sortByDesc('count')
+            ->wherePivot('rating', '>=', 4) // Filter for highly-rated books
+            ->join('book_genre', 'books.id', '=', 'book_genre.book_id') // Join with the pivot table
+            ->join('genres', 'book_genre.genre_id', '=', 'genres.id') // Join with the genres table
+            ->select(
+                'genres.name',
+                'genres.icon',
+                'genres.color',
+                \DB::raw('COUNT(genres.id) as count') // Count occurrences of each genre
+            )
+            // Group by all selected genre attributes to ensure distinct rows for counting
+            ->groupBy('genres.id', 'genres.name', 'genres.icon', 'genres.color')
+            ->orderByDesc('count')
             ->take(5)
-            ->values();
+            ->get(); // Execute the query and get the results
     }
 
     /**
@@ -130,12 +205,89 @@ class User extends Authenticatable
      */
     public function getReadingMoodsAttribute(): Collection
     {
-        return collect([
+        // Optimize by grouping moods in a single database query
+        $moodCounts = $this->books()
+            ->select('mood', \DB::raw('COUNT(*) as count'))
+            ->whereNotNull('mood')
+            ->groupBy('mood')
+            ->pluck('count', 'mood'); // Get a key-value pair of mood => count
+
+        // Define a default set of moods to ensure consistency, even if not present in user's books
+        $allMoods = collect([
             'thoughtful' => $this->books()->whereNotNull('mood')->where('mood', 'thoughtful')->count(),
             'exciting' => $this->books()->whereNotNull('mood')->where('mood', 'exciting')->count(),
             'cozy' => $this->books()->whereNotNull('mood')->where('mood', 'cozy')->count(),
             'emotional' => $this->books()->whereNotNull('mood')->where('mood', 'emotional')->count(),
             'inspiring' => $this->books()->whereNotNull('mood')->where('mood', 'inspiring')->count(),
-        ])->filter(fn($count) => $count > 0);
+        ]);
+
+        // Merge with actual counts, keeping only moods with counts > 0
+        return $allMoods->merge($moodCounts)->filter(fn($count) => $count > 0);
+    }
+
+    /**
+     * Get user's reading streak
+     */
+    public function getReadingStreakAttribute(): int
+    {
+        $dates = $this->books()
+            ->wherePivotNotNull('last_accessed_at')
+            ->get()
+            ->pluck('pivot.last_accessed_at')
+            ->map(fn($date) => Carbon::parse($date)->startOfDay())
+            ->unique()
+            ->sortDesc();
+
+        if ($dates->isEmpty() || !$dates->first()->isToday() && !$dates->first()->isYesterday()) {
+            return 0;
+        }
+
+        $streak = 0;
+        $currentDate = now()->startOfDay();
+
+        foreach ($dates as $date) {
+            if ($date->equalTo($currentDate) || $date->equalTo($currentDate->copy()->subDay())) {
+                if ($date->equalTo($currentDate->copy()->subDay())) {
+                    $streak++;
+                } else if ($streak === 0) {
+                    $streak = 1;
+                }
+                $currentDate = $date;
+            } else {
+                break;
+            }
+        }
+
+        return $streak;
+    }
+
+    /**
+     * Get user's reading goal progress
+     */
+    public function getReadingGoalProgressAttribute(): array
+    {
+        return LibraryHelper::getReadingGoalProgress($this, $this->reading_goal ?: 24);
+    }
+
+    /**
+     * Get data for the yearly reading progress chart.
+     */
+    public function getYearlyReadingProgressChartAttribute(): array
+    {
+        $finishedBooks = $this->readBooks()
+            ->whereYear('book_user.finished_at', now()->year)
+            ->selectRaw('MONTH(book_user.finished_at) as month, COUNT(*) as count')
+            ->groupBy('month')
+            ->pluck('count', 'month');
+
+        $months = collect(range(1, 12))->mapWithKeys(function ($month) use ($finishedBooks) {
+            // Use 'M' for three-letter month abbreviation, e.g., "Jan", "Feb"
+            return [date('M', mktime(0, 0, 0, $month, 1)) => $finishedBooks->get($month, 0)];
+        });
+
+        return [
+            'labels' => $months->keys(),
+            'data' => $months->values(),
+        ];
     }
 }

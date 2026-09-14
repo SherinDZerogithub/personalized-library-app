@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800&family=Karla:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    @vite('resources/js/app.js')
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         /* ============ Enhanced CSS Variables ============ */
         :root {
@@ -771,6 +771,23 @@
             display: block;
         }
 
+        /* ============ Reader Discovery ============ */
+        .reader-community { margin: 64px 0; }
+        .reader-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+        .reader-card { padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-sm); }
+        .reader-card-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+        .reader-identity { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--ink); text-decoration: none; }
+        .reader-identity:hover strong { color: var(--moss); text-decoration: underline; }
+        .reader-identity > span:last-child { display: grid; gap: 3px; min-width: 0; }
+        .reader-identity strong { font: 700 19px var(--serif); }
+        .reader-identity small { color: var(--muted); font-size: 12px; }
+        .reader-avatar { display: grid; place-items: center; width: 50px; height: 50px; min-width: 50px; border-radius: 50%; background: linear-gradient(145deg, var(--moss), var(--moss-dark)); color: var(--paper); font: 700 21px var(--serif); }
+        .reader-card form { margin: 0; }
+        .reader-books { display: flex; gap: 9px; margin: 18px 0 14px; }
+        .reader-books a { width: 54px; height: 76px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--moss); color: white; text-decoration: none; font: 700 22px var(--serif); box-shadow: var(--shadow-sm); }
+        .reader-books img { width: 100%; height: 100%; object-fit: cover; }
+        .secondary { border: 1px solid var(--moss); border-radius: 10px; background: var(--sage); color: var(--moss-dark); padding: 10px 16px; font-weight: 700; cursor: pointer; font-family: var(--sans); }
+
         /* ============ Notices ============ */
         .notice {
             background: #dcebdd;
@@ -830,11 +847,40 @@
             flex-wrap: wrap;
             margin-bottom: 28px;
         }
+        /* Make buttons readable on the light empty background */
+        .empty-actions .primary {
+            padding: 14px 26px;
+            border-radius: 12px;
+            font-size: 15px;
+            box-shadow: 0 12px 30px rgba(24,42,28,.12);
+            background: linear-gradient(155deg, var(--brass-light), var(--brass));
+            color: var(--moss-deeper);
+            border: 0;
+        }
+        .empty-actions .primary:focus-visible {
+            outline: 3px solid color-mix(in srgb, var(--brass) 20%, white);
+            outline-offset: 3px;
+        }
         .empty-actions .ghost {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             text-decoration: none;
+            padding: 12px 22px;
+            border-radius: 12px;
+            background: var(--white);
+            color: var(--moss-dark);
+            border: 1px solid var(--line);
+            box-shadow: 0 6px 18px rgba(0,0,0,.06);
+            font-weight: 700;
+        }
+        .empty-actions .ghost:hover {
+            background: color-mix(in srgb, var(--white) 90%, var(--sage) 10%);
+            border-color: var(--moss);
+        }
+        .empty-actions .ghost:focus-visible {
+            outline: 3px solid rgba(47,82,51,.14);
+            outline-offset: 3px;
         }
         .empty-steps {
             display: grid;
@@ -1237,6 +1283,7 @@
             }
         }
         @media (max-width: 768px) {
+            .reader-grid { grid-template-columns: 1fr; }
             main {
                 padding: 48px 20px 80px;
             }
@@ -1512,10 +1559,10 @@
         <button>Search</button>
     </form>
     <div class="profile">
-        <span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span>
+        <a href="{{ route('profile.show', $reader) }}" style="text-decoration:none"><span>{{ strtoupper(substr($reader->name, 0, 1)) }}</span></a>
         <div>
-            {{ $reader->name }}
-            <small>Personal library</small>
+            <a href="{{ route('profile.show', $reader) }}" style="color:inherit;text-decoration:none">{{ $reader->name }}</a>
+            <small><a href="{{ route('profile.edit') }}" style="color:inherit;text-decoration:none">Profile settings</a></small>
         </div>
         <form method="post" action="{{ route('logout') }}">
             @csrf
@@ -1574,8 +1621,48 @@
                         <div class="book-body">
                             <h3>{{ $book->title }}</h3>
                             <p>{{ $book->author ?: 'Unknown author' }}</p>
+                            <x-owner-count :count="$book->owners_count" />
                             <a href="{{ route('books.show', $book) }}" class="link">View details →</a>
                         </div>
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    @if($relatedReaders->isNotEmpty())
+        <section class="reader-community" aria-labelledby="related-readers-heading">
+            <div class="section-head">
+                <div>
+                    <p class="eyebrow">YOUR READING CIRCLE</p>
+                    <h2 id="related-readers-heading">Readers with tastes like yours</h2>
+                </div>
+                <p>Explore their shelves and follow people who inspire your next read.</p>
+            </div>
+            <div class="reader-grid">
+                @foreach($relatedReaders as $relatedReader)
+                    <article class="reader-card reader-card-home">
+                        <div class="reader-card-top">
+                            <a class="reader-identity" href="{{ route('profile.show', $relatedReader) }}">
+                                <span class="reader-avatar" aria-hidden="true">{{ strtoupper(substr($relatedReader->name, 0, 1)) }}</span>
+                                <span>
+                                    <strong>{{ $relatedReader->name }}</strong>
+                                    <small>{{ $relatedReader->shared_books_count ? $relatedReader->shared_books_count . ' shared ' . Str::plural('book', $relatedReader->shared_books_count) : $relatedReader->books_count . ' books on their shelf' }}</small>
+                                </span>
+                            </a>
+                            <form method="post" action="{{ route($followingIds->contains($relatedReader->id) ? 'profile.unfollow' : 'profile.follow', $relatedReader) }}">
+                                @csrf
+                                <button class="{{ $followingIds->contains($relatedReader->id) ? 'secondary' : 'primary' }} small">{{ $followingIds->contains($relatedReader->id) ? 'Following' : 'Follow' }}</button>
+                            </form>
+                        </div>
+                        <div class="reader-books">
+                            @foreach($relatedReader->books as $readerBook)
+                                <a href="{{ route('books.show', $readerBook) }}" title="{{ $readerBook->title }}">
+                                    @if($readerBook->cover_url)<img src="{{ $readerBook->cover_url }}" alt="Cover of {{ $readerBook->title }}">@else<span>{{ strtoupper(substr($readerBook->title, 0, 1)) }}</span>@endif
+                                </a>
+                            @endforeach
+                        </div>
+                        <a class="link" href="{{ route('profile.show', $relatedReader) }}">View {{ $relatedReader->name }}'s shelf â†’</a>
                     </article>
                 @endforeach
             </div>
@@ -1687,6 +1774,7 @@
                         <span class="pill">{{ $book->pivot->status }}</span>
                         <h3>{{ $book->title }}</h3>
                         <p>{{ $book->author ?: 'Unknown author' }}</p>
+                        <x-owner-count :count="$book->owners_count" />
                         
                         @if($book->pivot->status === 'reading' && $book->page_count)
                             <div class="progress-bar">
@@ -1704,6 +1792,23 @@
                             <div class="stars" style="color:var(--muted);">Not rated yet</div>
                         @endif
 
+                        @if($book->pivot->status === 'owned' && $reader->is(Auth::user()))
+                            <details>
+                                <summary>{{ $book->pivot->rating ? 'Change rating' : 'Rate this book' }}</summary>
+                                <form method="post" action="{{ route('books.rate', $book) }}">
+                                    @csrf
+                                    @method('PATCH')
+                                    <fieldset class="rating-field">
+                                        <div class="star-picker">
+                                            @for($n = 5; $n >= 1; $n--)
+                                                <input type="radio" name="rating" value="{{ $n }}" id="rate-{{ $book->id }}-{{ $n }}" @checked((int) $book->pivot->rating === $n) onchange="this.form.submit()">
+                                                <label for="rate-{{ $book->id }}-{{ $n }}"><span class="sr-only">{{ $n }} stars</span>★</label>
+                                            @endfor
+                                        </div>
+                                    </fieldset>
+                                </form>
+                            </details>
+                        @endif
                         <a href="{{ route('books.show', $book) }}" class="details-button">View details →</a>
 
                         <details>
@@ -1851,6 +1956,7 @@
                             @endif
                             <h3>{{ $book->title }}</h3>
                             <p>{{ $book->author }}</p>
+                            <x-owner-count :count="$book->owners_count" />
                             <a href="{{ route('books.show', $book) }}" class="link">View details →</a>
                             <form method="post" action="{{ route('recommendations.add', $book) }}">
                                 @csrf
@@ -1964,8 +2070,15 @@ const openModal = () => {
     modal.showModal();
     window.setTimeout(() => titleInput?.focus(), 60);
 };
-document.querySelector('[data-open-modal]').onclick = () => openModal();
-document.querySelector('[data-close-modal]').onclick = () => modal.close();
+// Attach open handler to every control that should open the add-book modal
+document.querySelectorAll('[data-open-modal]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openModal();
+    });
+});
+// Close control(s)
+document.querySelectorAll('[data-close-modal]').forEach(btn => btn.addEventListener('click', () => modal.close()));
 const welcomeTour = document.querySelector('[data-welcome-tour]');
 const dismissTourButton = document.querySelector('[data-dismiss-tour]');
 const tourDismissed = localStorage.getItem('leaf-welcome-tour-dismissed') === 'true';

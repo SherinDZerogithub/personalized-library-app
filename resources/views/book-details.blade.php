@@ -30,6 +30,7 @@
         <div style="flex:1;">
             <h1 style="font:700 36px var(--serif);margin:0 0 8px;">{{ $book->title }}</h1>
             <p style="font-size:18px;color:var(--muted);">{{ $book->author ?: 'Unknown author' }}</p>
+            <x-owner-count :count="$book->owners_count" />
             @php($detailGenres = $book->genres->pluck('name')->whenEmpty(fn ($genres) => $genres->merge(preg_split('/\s*,\s*/', $book->genre ?? '', -1, PREG_SPLIT_NO_EMPTY))))
             @if($detailGenres->isNotEmpty())
                 <div class="genre-pills" aria-label="Book genres">
@@ -96,6 +97,34 @@
         <p style="line-height:1.8;color:var(--muted);">{{ $book->plain_description ?: 'No description is available for this edition.' }}</p>
     </section>
 
+    @if($book->owners->isNotEmpty())
+    <section class="reader-community" aria-labelledby="reader-community-heading">
+        <div class="section-head">
+            <div>
+                <p class="eyebrow">READ WITH OTHERS</p>
+                <h2 id="reader-community-heading">Readers who have this book</h2>
+            </div>
+            <p>Visit a reader's shelf or follow their reading journey.</p>
+        </div>
+        <div class="reader-grid">
+            @foreach($book->owners as $owner)
+                <article class="reader-card">
+                    <a class="reader-identity" href="{{ route('profile.show', $owner) }}">
+                        <span class="reader-avatar" aria-hidden="true">{{ strtoupper(substr($owner->name, 0, 1)) }}</span>
+                        <span><strong>{{ $owner->name }}</strong><small>{{ $owner->books_count }} {{ Str::plural('book', $owner->books_count) }} on their shelf</small></span>
+                    </a>
+                    <form method="post" action="{{ route($followingIds->contains($owner->id) ? 'profile.unfollow' : 'profile.follow', $owner) }}">
+                        @csrf
+                        <button class="{{ $followingIds->contains($owner->id) ? 'secondary' : 'primary' }} small">
+                            {{ $followingIds->contains($owner->id) ? 'Following' : 'Follow' }}
+                        </button>
+                    </form>
+                </article>
+            @endforeach
+        </div>
+    </section>
+    @endif
+
     @if($similarBooks->isNotEmpty())
     <section style="margin-top:48px;">
         <div class="section-head"><div><h2>Similar Books</h2></div></div>
@@ -109,6 +138,7 @@
                 <div class="book-body">
                     <h3>{{ $similar->title }}</h3>
                     <p>{{ $similar->author ?: 'Unknown author' }}</p>
+                    <x-owner-count :count="$similar->owners_count" />
                     <a href="{{ route('books.show', $similar) }}" class="link">View details →</a>
                 </div>
             </article>

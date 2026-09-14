@@ -20,7 +20,7 @@ final readonly class RecommendationService
      */
     public function forUser(User $user, int $limit = 6): Collection
     {
-        $cacheKey = "recommendations_v2_{$user->id}_{$limit}";
+        $cacheKey = "recommendations_v3_{$user->id}_{$limit}";
 
         return Cache::remember($cacheKey, 3600, function () use ($user, $limit) {
             $ownedIds = $user->books()->pluck('books.id')->toArray();
@@ -94,6 +94,7 @@ final readonly class RecommendationService
             // Priority 2: Books from favorite authors
             if ($recommendations->count() < $limit && !empty($favoriteAuthors)) {
                 $authorBooks = Book::query()
+                    ->withCount('owners')
                     ->whereNotIn('id', $ownedIds)
                     ->whereIn('author', $favoriteAuthors)
                     ->whereNotIn('id', $recommendations->pluck('id'))
@@ -234,7 +235,7 @@ final readonly class RecommendationService
      */
     public function similarToBook(Book $book, int $limit = 4): Collection
     {
-        $cacheKey = "similar_books_v2_{$book->id}_{$limit}";
+        $cacheKey = "similar_books_v3_{$book->id}_{$limit}";
 
         return Cache::remember($cacheKey, 3600, function () use ($book, $limit) {
             $results = collect();
@@ -243,6 +244,7 @@ final readonly class RecommendationService
             // Books with same primary genre
             if ($primaryGenre = $book->primaryGenre()) {
                 $genreBooks = Book::query()
+                    ->withCount('owners')
                     ->where('id', '!=', $book->id)
                     ->whereHas('genres', function ($query) use ($primaryGenre) {
                         $query->where('genres.id', $primaryGenre->id);
@@ -258,6 +260,7 @@ final readonly class RecommendationService
             // Books by same author
             if ($results->count() < $limit && $book->author) {
                 $authorBooks = Book::query()
+                    ->withCount('owners')
                     ->where('id', '!=', $book->id)
                     ->where('author', $book->author)
                     ->whereNotIn('id', $ownedIds)
@@ -271,6 +274,7 @@ final readonly class RecommendationService
             // Books with same mood
             if ($results->count() < $limit && $book->mood) {
                 $moodBooks = Book::query()
+                    ->withCount('owners')
                     ->where('id', '!=', $book->id)
                     ->where('mood', $book->mood)
                     ->whereNotIn('id', $ownedIds)
@@ -284,6 +288,7 @@ final readonly class RecommendationService
             // Books with similar themes
             if ($results->count() < $limit && $book->themes && !empty($book->themes)) {
                 $themeBooks = Book::query()
+                    ->withCount('owners')
                     ->where('id', '!=', $book->id)
                     ->whereJsonContains('themes', $book->themes[0])
                     ->whereNotIn('id', $ownedIds)

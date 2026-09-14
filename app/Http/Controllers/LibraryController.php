@@ -20,7 +20,7 @@ class LibraryController extends Controller
     public function index(Request $request, RecommendationService $recommendations): View
     {
         $reader = $this->reader();
-        $query = $reader->books()->with('genres')->orderByPivot('created_at', 'desc');
+        $query = $reader->books()->with('genres')->withCount('owners')->orderByPivot('created_at', 'desc');
         if ($request->filled('status') && in_array($request->status, ['owned', 'reading', 'wishlist'])) {
             $query->wherePivot('status', $request->status);
         }
@@ -34,6 +34,35 @@ class LibraryController extends Controller
 
         $counts = $reader->books()->selectRaw('book_user.status, count(*) as total')
             ->groupBy('book_user.status')->pluck('total', 'status');
+
+        $readerBookIds = $reader->books()->pluck('books.id');
+        $readerGenreIds = $reader->books()
+            ->join('book_genre', 'books.id', '=', 'book_genre.book_id')
+            ->distinct()
+            ->pluck('book_genre.genre_id');
+
+        $relatedReaders = User::query()
+            ->whereKeyNot($reader->id)
+            ->where(function ($users) use ($readerBookIds, $readerGenreIds): void {
+                $users->when($readerBookIds->isNotEmpty(), fn($query) => $query
+                    ->whereHas('books', fn($books) => $books->whereKey($readerBookIds)));
+
+                if ($readerGenreIds->isNotEmpty()) {
+                    $method = $readerBookIds->isNotEmpty() ? 'orWhereHas' : 'whereHas';
+                    $users->{$method}('books.genres', fn($genres) => $genres->whereKey($readerGenreIds));
+                }
+            })
+            ->with(['books' => fn($books) => $books->with('genres')->latest('book_user.updated_at')->limit(3)])
+            ->withCount([
+                'books',
+                'books as shared_books_count' => fn($books) => $books->whereKey($readerBookIds),
+            ])
+            ->orderByDesc('shared_books_count')
+            ->orderByDesc('books_count')
+            ->limit(4)
+            ->get();
+
+        $followingIds = $reader->following()->pluck('users.id');
 
         return view('library', [
             'reader' => $reader,
@@ -49,6 +78,8 @@ class LibraryController extends Controller
             'recommendations' => $recommendations->forUser($reader),
             'discoverRecommendations' => $recommendations->discoverForUser($reader),
             'trending' => $recommendations->getTrending(4),
+            'relatedReaders' => $relatedReaders,
+            'followingIds' => $followingIds,
             'counts' => $counts,
             'activeGenre' => $activeGenre,
             'genres' => Genre::query()
@@ -181,6 +212,29 @@ class LibraryController extends Controller
         return back()->with('success', 'Your reading details were saved.');
     }
 
+    /**
+     * Rate a book.
+     */
+    public function rate(Request $request, Book $book): RedirectResponse
+    {
+        $data = $request->validate([
+            'rating' => ['required', 'integer', 'between:1,5'],
+        ]);
+
+        $reader = $this->reader();
+        $this->authorize('update', $book);
+
+        $libraryBook = $reader->books()->whereKey($book->id)->firstOrFail();
+
+        if ($libraryBook->pivot->status === 'owned') {
+            $reader->books()->updateExistingPivot($book->id, ['rating' => $data['rating']]);
+            Cache::flush();
+            return back()->with('success', 'Your rating for "' . $book->title . '" has been saved.');
+        }
+
+        return back()->with('error', 'You can only rate books you have finished.');
+    }
+
     public function destroy(Book $book): RedirectResponse
     {
         $reader = $this->reader();
@@ -281,6 +335,13 @@ class LibraryController extends Controller
     public function getBookDetails(Book $book, RecommendationService $recommendations): View
     {
         $reader = $this->reader();
+        $book->loadMissing([
+            'genres',
+            'owners' => fn($owners) => $owners
+                ->whereKeyNot($reader->id)
+                ->withCount('books')
+                ->orderBy('name'),
+        ])->loadCount('owners');
         $libraryBook = $reader->books()->whereKey($book->id)->first();
 
         return view('book-details', [
@@ -292,6 +353,7 @@ class LibraryController extends Controller
             'currentPage' => $libraryBook?->pivot->current_page,
             'readingProgress' => $libraryBook?->reading_progress,
             'reader' => $reader,
+            'followingIds' => $reader->following()->pluck('users.id'),
         ]);
     }
 

@@ -210,6 +210,55 @@ class ExampleTest extends TestCase
             ->assertSee('No description is available for this edition.');
     }
 
+    public function test_homepage_surfaces_related_readers_and_their_books(): void
+    {
+        $sharedBook = Book::create(['title' => 'A Shared Favorite']);
+        $otherBook = Book::create(['title' => 'A Reader Recommendation']);
+        $otherReader = User::factory()->create(['name' => 'Maya Reader']);
+
+        $this->reader->books()->attach($sharedBook, ['status' => 'owned']);
+        $otherReader->books()->attach($sharedBook, ['status' => 'owned']);
+        $otherReader->books()->attach($otherBook, ['status' => 'reading']);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Readers with tastes like yours')
+            ->assertSee('Maya Reader')
+            ->assertSee('1 shared book')
+            ->assertSee('A Reader Recommendation')
+            ->assertSee(route('profile.show', $otherReader), false)
+            ->assertSee(route('profile.follow', $otherReader), false);
+    }
+
+    public function test_book_details_show_other_readers_with_profile_and_follow_actions(): void
+    {
+        $book = Book::create(['title' => 'The Community Book']);
+        $otherReader = User::factory()->create(['name' => 'Noah Books']);
+        $this->reader->books()->attach($book, ['status' => 'reading']);
+        $otherReader->books()->attach($book, ['status' => 'owned']);
+
+        $this->get(route('books.show', $book))
+            ->assertOk()
+            ->assertSee('Readers who have this book')
+            ->assertSee('Noah Books')
+            ->assertSee(route('profile.show', $otherReader), false)
+            ->assertSee(route('profile.follow', $otherReader), false);
+
+        $this->post(route('profile.follow', $otherReader))->assertRedirect();
+        $this->assertDatabaseHas('user_follower', [
+            'user_id' => $otherReader->id,
+            'follower_id' => $this->reader->id,
+        ]);
+
+        $this->get(route('books.show', $book))->assertSee('Following');
+    }
+
+    public function test_a_reader_cannot_follow_themselves(): void
+    {
+        $this->post(route('profile.follow', $this->reader))->assertUnprocessable();
+        $this->assertDatabaseCount('user_follower', 0);
+    }
+
     public function test_book_details_render_api_description_html_as_clean_text(): void
     {
         $book = Book::create([
