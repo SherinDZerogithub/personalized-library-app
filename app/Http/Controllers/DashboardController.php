@@ -25,9 +25,17 @@ class DashboardController extends Controller
             ->latest('book_user.finished_at')
             ->paginate(12, ['*'], 'read_page');
  
-        $wishlistBooks = $user->wishlistBooks()->with('genres')->withCount('owners')
+        $wantToReadBooks = $user->wantToReadBooks()->with('genres')->withCount('owners')
             ->latest('book_user.created_at')
-            ->paginate(12, ['*'], 'wishlist_page');
+            ->paginate(12, ['*'], 'want_to_read_page');
+
+        $pausedBooks = $user->pausedBooks()->with('genres')->withCount('owners')
+            ->latest('book_user.updated_at')
+            ->paginate(12, ['*'], 'paused_page');
+
+        $dnfBooks = $user->dnfBooks()->with('genres')->withCount('owners')
+            ->latest('book_user.updated_at')
+            ->paginate(12, ['*'], 'dnf_page');
 
         $activeUsers = User::where('id', '!=', $user->id)
             ->whereHas('books', function ($query) {
@@ -37,7 +45,7 @@ class DashboardController extends Controller
             ->orderByDesc('books_count')
             ->limit(8)->get();
  
-        return view('dashboard', compact('readingBooks', 'readBooks', 'wishlistBooks', 'user', 'activeUsers'));
+        return view('dashboard', compact('readingBooks', 'readBooks', 'wantToReadBooks', 'pausedBooks', 'dnfBooks', 'user', 'activeUsers'));
     }
 
     /**

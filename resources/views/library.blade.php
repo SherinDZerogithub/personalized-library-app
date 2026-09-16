@@ -355,7 +355,7 @@
         /* ============ Enhanced Stats Grid ============ */
         .stats {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(6, 1fr);
             background: var(--card);
             border: 1px solid var(--line);
             border-radius: 16px;
@@ -364,16 +364,33 @@
             overflow: hidden;
         }
         .stat-card {
-            padding: 32px;
+            padding: 28px 24px;
             text-decoration: none;
             color: inherit;
             border-right: 1px solid var(--line);
             position: relative;
-            transition: all 0.3s var(--ease);
+            transition: background 0.3s var(--ease), transform 0.3s var(--ease);
             background: var(--card);
+            --accent: var(--brass);
+        }
+        .stat-want_to_read { --accent: #b8863a; }
+        .stat-reading { --accent: #2f5233; }
+        .stat-finished { --accent: #4a715a; }
+        .stat-paused { --accent: #a24b3f; }
+        .stat-dnf { --accent: #6c7a67; }
+        .stat-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: color-mix(in srgb, var(--accent) 16%, white);
+            font-size: 16px;
+            margin-bottom: 14px;
         }
         .stat-card:hover {
-            background: var(--sage);
+            background: color-mix(in srgb, var(--accent) 8%, var(--card));
             transform: translateY(-4px);
         }
         .stat-card::before {
@@ -383,7 +400,7 @@
             top: 0;
             bottom: 0;
             width: 0;
-            background: var(--brass);
+            background: var(--accent);
             transition: width 0.3s var(--ease);
         }
         .stat-card:hover::before {
@@ -392,12 +409,33 @@
         .stat-card:last-child {
             border: 0;
         }
+        .stat-card.is-active {
+            background: color-mix(in srgb, var(--accent) 10%, var(--card));
+        }
+        .stat-card.is-active::before {
+            width: 4px;
+        }
+        .stat-card.is-active::after {
+            content: '';
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+        }
+        .stat-card.is-active strong {
+            color: var(--accent);
+        }
         .stat-card strong {
             font: 800 36px var(--serif);
             display: block;
             color: var(--moss-dark);
             line-height: 1;
             margin-bottom: 8px;
+            transition: color 0.3s var(--ease);
         }
         .stat-card span {
             font-size: 13px;
@@ -535,12 +573,26 @@
             border-radius: 16px;
             overflow: hidden;
             box-shadow: var(--shadow-sm);
-            transition: all 0.4s var(--ease);
+            transition: transform 0.4s var(--ease), box-shadow 0.4s var(--ease);
             position: relative;
         }
+        .book-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 18px;
+            border: 1.5px solid var(--brass-light);
+            opacity: 0;
+            transition: opacity 0.4s var(--ease);
+            pointer-events: none;
+            z-index: 2;
+        }
         .book-card:hover {
-            transform: translateY(-10px);
-            box-shadow: var(--shadow-lg);
+            transform: translateY(-12px) scale(1.015);
+            box-shadow: var(--shadow-xl);
+        }
+        .book-card:hover::before {
+            opacity: 0.55;
         }
         .cover {
             height: 260px;
@@ -558,6 +610,71 @@
             background: linear-gradient(180deg, rgba(255,255,255,.12), transparent 40%, rgba(0,0,0,.2));
             pointer-events: none;
         }
+        .cover::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -150%;
+            width: 55%;
+            height: 100%;
+            background: linear-gradient(115deg, transparent, rgba(255,255,255,.35), transparent);
+            transform: skewX(-20deg);
+            transition: left 0.7s var(--ease);
+            pointer-events: none;
+        }
+        .cover-badge {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1.3px;
+            color: #fff;
+            background: rgba(15,29,19,.55);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255,255,255,.25);
+            z-index: 1;
+            transition: transform 0.3s var(--ease);
+        }
+        .book-card[data-status="want_to_read"] .cover-badge {
+            background: rgba(47, 82, 108, .78);
+        }
+        .book-card[data-status="reading"] .cover-badge {
+            background: rgba(44, 105, 67, .8);
+        }
+        .book-card[data-status="finished"] .cover-badge {
+            background: rgba(139, 101, 30, .82);
+        }
+        .book-card[data-status="paused"] .cover-badge {
+            background: rgba(143, 91, 30, .82);
+        }
+        .book-card[data-status="dnf"] .cover-badge {
+            background: rgba(113, 48, 48, .82);
+        }
+        .cover-rating {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--moss-dark);
+            background: rgba(255,253,247,.92);
+            box-shadow: 0 2px 6px rgba(0,0,0,.18);
+            z-index: 1;
+            transition: transform 0.3s var(--ease);
+        }
+        .book-card:hover .cover-badge,
+        .book-card:hover .cover-rating {
+            transform: translateY(-2px);
+        }
+        .book-card:hover .cover::after {
+            left: 150%;
+        }
         .cover img {
             width: 100%;
             height: 100%;
@@ -567,7 +684,7 @@
         .book-card:hover .cover img {
             transform: scale(1.08);
         }
-        .cover > span, .mini-cover {
+        .cover > span:not(.cover-badge):not(.cover-rating), .mini-cover {
             font: 700 72px var(--serif);
             opacity: 0.95;
         }
@@ -586,6 +703,11 @@
         .tone-3 { background: linear-gradient(155deg, #3f5f79, #2c4457); }
         .tone-4 { background: linear-gradient(155deg, #a17a35, #7d5c22); }
         .tone-5 { background: linear-gradient(155deg, #5f4f74, #453a5a); }
+        .book-card:hover .tone-1 { box-shadow: 0 16px 30px -8px rgba(74,113,90,.55); }
+        .book-card:hover .tone-2 { box-shadow: 0 16px 30px -8px rgba(140,76,60,.55); }
+        .book-card:hover .tone-3 { box-shadow: 0 16px 30px -8px rgba(63,95,121,.55); }
+        .book-card:hover .tone-4 { box-shadow: 0 16px 30px -8px rgba(161,122,53,.55); }
+        .book-card:hover .tone-5 { box-shadow: 0 16px 30px -8px rgba(95,79,116,.55); }
 
         .book-body {
             padding: 22px;
@@ -601,6 +723,13 @@
             border-radius: 20px;
             display: inline-block;
             margin-bottom: 10px;
+        }
+        .book-body .owner-count {
+            background: var(--sage);
+            padding: 4px 10px 4px 6px;
+            border-radius: 999px;
+            margin-top: 12px;
+            width: max-content;
         }
         .genre-pills {
             display:flex;
@@ -618,6 +747,12 @@
             margin: 8px 0 6px;
             color: var(--ink);
             line-height: 1.3;
+        }
+        .book-body h3 {
+            transition: color 0.3s var(--ease);
+        }
+        .book-card:hover .book-body h3 {
+            color: var(--moss);
         }
         .book-body p, .recommend p {
             margin: 0;
@@ -1158,17 +1293,20 @@
         /* ============ Progress Bar ============ */
         .progress-bar {
             width: 100%;
-            height: 6px;
+            height: 7px;
             background: var(--sage);
             border-radius: 4px;
             overflow: hidden;
             margin-top: 10px;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,.08);
         }
         .progress-bar .fill {
             height: 100%;
-            background: linear-gradient(90deg, var(--moss), var(--brass));
-            border-radius: 4px;
-            transition: width 0.5s var(--ease);
+            background: linear-gradient(90deg, var(--moss), var(--brass), var(--brass-light));
+            background-size: 200% 100%;
+            border-radius: 6px;
+            transition: width 0.6s var(--ease);
+            animation: shimmer 2.5s linear infinite;
         }
         .progress-label {
             font-size: 12px;
@@ -1671,24 +1809,38 @@
 
     <!-- Enhanced Stats Section -->
     <section class="stats">
-        <a class="stat-card" href="{{ route('library.index') }}">
+        <a class="stat-card {{ !request('status') ? 'is-active' : '' }}" href="{{ route('library.index') }}">
+            <span class="stat-icon" aria-hidden="true">📚</span>
             <strong>{{ $counts->sum() }}</strong><span>All books</span>
             @if($counts->sum() > 0)<div class="trend">↑ Growing</div>@endif
         </a>
-        <a class="stat-card" href="?status=reading">
+        <a class="stat-card stat-want_to_read {{ request('status') === 'want_to_read' ? 'is-active' : '' }}" href="?status=want_to_read">
+            <span class="stat-icon" aria-hidden="true">🔖</span>
+            <strong>{{ $counts['want_to_read'] ?? 0 }}</strong>
+            <span>Want to Read</span>
+            @if(($counts['want_to_read'] ?? 0) > 0)<div class="trend">⚡ Planned</div>@endif
+        </a>
+        <a class="stat-card stat-reading {{ request('status') === 'reading' ? 'is-active' : '' }}" href="?status=reading">
+            <span class="stat-icon" aria-hidden="true">📖</span>
             <strong>{{ $counts['reading'] ?? 0 }}</strong>
-            <span>Reading now</span>
+            <span>Currently Reading</span>
             @if(($counts['reading'] ?? 0) > 0)<div class="trend">↓ Active</div>@endif
         </a>
-        <a class="stat-card" href="?status=owned">
-            <strong>{{ $counts['owned'] ?? 0 }}</strong>
-            <span>Finished & owned</span>
-            @if(($counts['owned'] ?? 0) > 0)<div class="trend">✓ Complete</div>@endif
+        <a class="stat-card stat-finished {{ request('status') === 'finished' ? 'is-active' : '' }}" href="?status=finished">
+            <span class="stat-icon" aria-hidden="true">✅</span>
+            <strong>{{ $counts['finished'] ?? 0 }}</strong>
+            <span>Finished</span>
+            @if(($counts['finished'] ?? 0) > 0)<div class="trend">✓ Completed</div>@endif
         </a>
-        <a class="stat-card" href="?status=wishlist">
-            <strong>{{ $counts['wishlist'] ?? 0 }}</strong>
-            <span>Want to read</span>
-            @if(($counts['wishlist'] ?? 0) > 0)<div class="trend">⚡ Planned</div>@endif
+        <a class="stat-card stat-paused {{ request('status') === 'paused' ? 'is-active' : '' }}" href="?status=paused">
+            <span class="stat-icon" aria-hidden="true">⏸️</span>
+            <strong>{{ $counts['paused'] ?? 0 }}</strong>
+            <span>Paused</span>
+        </a>
+        <a class="stat-card stat-dnf {{ request('status') === 'dnf' ? 'is-active' : '' }}" href="?status=dnf">
+            <span class="stat-icon" aria-hidden="true">✕</span>
+            <strong>{{ $counts['dnf'] ?? 0 }}</strong>
+            <span>DNF</span>
         </a>
     </section>
 
@@ -1739,7 +1891,7 @@
                     @if($activeGenre)
                         {{ $activeGenre->name }} books
                     @else
-                        {{ request('status') ? ucfirst(request('status')) : 'Your library' }}
+                        {{ request('status') ? (\App\Models\Book::STATUSES[request('status')] ?? ucfirst(request('status'))) : 'Your library' }}
                     @endif
                 </h2>
             </div>
@@ -1765,18 +1917,21 @@
                             <span>{{ strtoupper(substr($book->title, 0, 1)) }}</span>
                             <small>{{ $book->genre ?: 'Book' }}</small>
                         @endif
+                        <span class="cover-badge">{{ \App\Models\Book::STATUSES[$book->pivot->status] ?? ucfirst($book->pivot->status) }}</span>
+                        @if($book->pivot->rating)
+                            <span class="cover-rating">★ {{ number_format($book->pivot->rating, 1) }}</span>
+                        @endif
                         <a class="cover-details" href="{{ route('books.show', $book) }}">View details</a>
                     </div>
                     <a class="spine-link" href="{{ route('books.show', $book) }}" aria-label="Open {{ $book->title }}">
                         {{ $book->title }}
                     </a>
                     <div class="book-body">
-                        <span class="pill">{{ $book->pivot->status }}</span>
                         <h3>{{ $book->title }}</h3>
                         <p>{{ $book->author ?: 'Unknown author' }}</p>
                         <x-owner-count :count="$book->owners_count" />
                         
-                        @if($book->pivot->status === 'reading' && $book->page_count)
+                        @if(in_array($book->pivot->status, ['reading', 'paused'], true) && $book->page_count)
                             <div class="progress-bar">
                                 <div class="fill" style="width:{{ $book->reading_progress ?? 0 }}%"></div>
                             </div>
@@ -1792,7 +1947,7 @@
                             <div class="stars" style="color:var(--muted);">Not rated yet</div>
                         @endif
 
-                        @if($book->pivot->status === 'owned' && $reader->is(Auth::user()))
+                        @if($book->pivot->finished_at && $reader->is(Auth::user()))
                             <details>
                                 <summary>{{ $book->pivot->rating ? 'Change rating' : 'Rate this book' }}</summary>
                                 <form method="post" action="{{ route('books.rate', $book) }}">
@@ -1816,8 +1971,8 @@
                             <form method="post" action="{{ route('books.update', $book) }}">
                                 @csrf @method('PATCH')
                                 <select name="status">
-                                    @foreach(['reading','owned','wishlist'] as $s)
-                                        <option value="{{ $s }}" @selected($book->pivot->status===$s)>{{ ucfirst($s) }}</option>
+                                    @foreach(\App\Models\Book::STATUSES as $s => $label)
+                                        <option value="{{ $s }}" @selected($book->pivot->status===$s)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                                 <fieldset class="rating-field">
@@ -1832,7 +1987,7 @@
                                     <label class="clear-rating" for="rating-{{ $book->id }}-0">Clear rating</label>
                                 </fieldset>
                                 @if($book->page_count)
-                                    <label data-reading-fields @if($book->pivot->status !== 'reading') hidden @endif>Current page
+                                    <label data-reading-fields @if(!in_array($book->pivot->status, ['reading', 'paused'], true)) hidden @endif>Current page
                                         <input type="number" name="current_page" value="{{ $book->pivot->current_page }}" min="0" max="{{ $book->page_count }}" placeholder="Current page">
                                     </label>
                                 @endif
@@ -1863,7 +2018,7 @@
                         <p>Start with one book, then let Leaf guide you through your shelves, reading goals, and recommendations.</p>
                         <div class="tour-steps">
                             <div class="tour-step"><strong>Add a book</strong><span>Drop in a title or author and save it to a shelf.</span></div>
-                            <div class="tour-step"><strong>Build a shelf</strong><span>Switch between reading, owned, and wishlist in a tap.</span></div>
+                            <div class="tour-step"><strong>Build a shelf</strong><span>Switch between want to read, reading, finished, paused, and DNF in a tap.</span></div>
                             <div class="tour-step"><strong>Discover more</strong><span>Use recommendations to find your next great read.</span></div>
                         </div>
                         <div class="tour-actions">
@@ -1873,7 +2028,7 @@
                     </section>
                     <div class="empty-steps">
                         <div class="empty-step"><strong>1. Add</strong>Start with a title, author, or ISBN.</div>
-                        <div class="empty-step"><strong>2. Organize</strong>Choose reading, owned, or wishlist.</div>
+                        <div class="empty-step"><strong>2. Organize</strong>Choose want to read, reading, finished, paused, or DNF.</div>
                         <div class="empty-step"><strong>3. Grow</strong>Keep coming back as your taste evolves.</div>
                     </div>
                 </div>
@@ -1918,8 +2073,8 @@
                                 <form method="post" action="{{ route('books.import') }}">
                                     @csrf
                                     <input type="hidden" name="google_books_id" value="{{ $suggestion['google_books_id'] }}">
-                                    <input type="hidden" name="status" value="wishlist">
-                                    <button class="link">+ Add to wishlist</button>
+                                    <input type="hidden" name="status" value="want_to_read">
+                                    <button class="link">+ Add to Want to Read</button>
                                 </form>
                             </div>
                         </div>
@@ -1960,7 +2115,7 @@
                             <a href="{{ route('books.show', $book) }}" class="link">View details →</a>
                             <form method="post" action="{{ route('recommendations.add', $book) }}">
                                 @csrf
-                                <button class="link">+ Add to wishlist</button>
+                                <button class="link">+ Add to Want to Read</button>
                             </form>
                         </div>
                     </article>
@@ -2053,9 +2208,9 @@
         <label>
             Shelf
             <select name="status">
-                <option value="reading" @selected(old('status') === 'reading')">Reading now</option>
-                <option value="owned" @selected(old('status') === 'owned')">Owned / finished</option>
-                <option value="wishlist" @selected(old('status') === 'wishlist')">Wishlist</option>
+                @foreach(\App\Models\Book::STATUSES as $s => $label)
+                    <option value="{{ $s }}" @selected(old('status') === $s)>{{ $label }}</option>
+                @endforeach
             </select>
             <small class="field-help">Choose where this book belongs in your personal reading flow.</small>
         </label>
@@ -2256,7 +2411,7 @@ const revealSurprise = (pick) => {
 if (surpriseBtn) {
     surpriseBtn.addEventListener('click', () => {
         if (wishlistBooks.length === 0) {
-            surpriseBtn.textContent = '🎲 Nothing on your wishlist yet';
+            surpriseBtn.textContent = '🎲 Nothing on your want-to-read list yet';
             setTimeout(() => surpriseBtn.textContent = '🎲 Surprise me', 2200);
             return;
         }

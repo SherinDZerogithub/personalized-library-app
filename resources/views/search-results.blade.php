@@ -51,9 +51,9 @@
                                 @csrf
                                 <input type="hidden" name="google_books_id" value="{{ $book['google_books_id'] }}">
                                 <select name="status" required>
-                                    <option value="wishlist">Add to Wishlist</option>
-                                    <option value="reading">Start Reading</option>
-                                    <option value="owned">Mark as Owned</option>
+                                    @foreach(\App\Models\Book::STATUSES as $s => $label)
+                                        <option value="{{ $s }}">{{ $label }}</option>
+                                    @endforeach
                                 </select>
                                 <button class="primary small" style="margin-top:6px;">Add to Library</button>
                             </form>

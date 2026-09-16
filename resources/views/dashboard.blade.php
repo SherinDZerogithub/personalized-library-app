@@ -75,9 +75,9 @@
             @endif
         </section>
 
-        {{-- Already Read Section --}}
+        {{-- Finished Section --}}
         <section>
-            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Already Read ({{ $readBooks->total() }})</h2>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Finished ({{ $readBooks->total() }})</h2>
             @if($readBooks->count())
                 <div class="book-grid">
                     @foreach ($readBooks as $book)
@@ -90,18 +90,46 @@
             @endif
         </section>
 
-        {{-- Wishlist Section --}}
+        {{-- Want to Read Section --}}
         <section>
-            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Wishlist ({{ $wishlistBooks->total() }})</h2>
-            @if($wishlistBooks->count())
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Want to Read ({{ $wantToReadBooks->total() }})</h2>
+            @if($wantToReadBooks->count())
                 <div class="book-grid">
-                    @foreach ($wishlistBooks as $book)
+                    @foreach ($wantToReadBooks as $book)
                         <x-book-card-v2 :book="$book" />
                     @endforeach
                 </div>
-                <div class="mt-6">{{ $wishlistBooks->links() }}</div>
+                <div class="mt-6">{{ $wantToReadBooks->links() }}</div>
             @else
-                <p class="text-gray-500 dark:text-gray-400">Your wishlist is empty.</p>
+                <p class="text-gray-500 dark:text-gray-400">You haven't added any books to your want-to-read list yet.</p>
+            @endif
+        </section>
+
+        <section>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Paused ({{ $pausedBooks->total() }})</h2>
+            @if($pausedBooks->count())
+                <div class="book-grid">
+                    @foreach ($pausedBooks as $book)
+                        <x-book-card-v2 :book="$book" />
+                    @endforeach
+                </div>
+                <div class="mt-6">{{ $pausedBooks->links() }}</div>
+            @else
+                <p class="text-gray-500 dark:text-gray-400">No paused books right now.</p>
+            @endif
+        </section>
+
+        <section>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-200 mb-4">Did Not Finish ({{ $dnfBooks->total() }})</h2>
+            @if($dnfBooks->count())
+                <div class="book-grid">
+                    @foreach ($dnfBooks as $book)
+                        <x-book-card-v2 :book="$book" />
+                    @endforeach
+                </div>
+                <div class="mt-6">{{ $dnfBooks->links() }}</div>
+            @else
+                <p class="text-gray-500 dark:text-gray-400">Nothing marked DNF.</p>
             @endif
         </section>
     </div>

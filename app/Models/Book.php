@@ -10,6 +10,19 @@ use Laravel\Scout\Searchable;
 class Book extends Model
 {
     use HasFactory, Searchable;
+     /**
+     * The status options for a book
+     */
+    public const STATUSES = [
+     // Define the possible statuses for a book
+     // left side is the internal value saved in the database, right side is the display value with emoji 
+
+        'want_to_read' => 'Want to Read',
+        'reading' => 'Currently Reading',
+        'finished' => 'Finished',
+        'paused' => 'Paused',
+        'dnf' => 'DNF',
+    ];
 
     protected $fillable = [
         'title',
@@ -91,13 +104,15 @@ class Book extends Model
      */
     public function setPrimaryGenre(int $genreId): void
     {
+        if (!$this->genres()->whereKey($genreId)->exists()) {
+            return;
+        }
+
         // Remove primary from all genres
         $this->genres()->updateExistingPivot($this->genres->pluck('id')->toArray(), ['primary' => false]);
 
         // Set primary for the specified genre
-        if ($this->genres()->where('id', $genreId)->exists()) {
-            $this->genres()->updateExistingPivot($genreId, ['primary' => true]);
-        }
+        $this->genres()->updateExistingPivot($genreId, ['primary' => true]);
     }
 
     /**
@@ -127,7 +142,9 @@ class Book extends Model
             return null;
         }
 
-        if ($pivot->status !== 'reading' || !$this->page_count) {
+        // A paused book is still an in-progress book: keep its saved place and
+        // progress available so the reader can resume where they stopped.
+        if (!in_array($pivot->status, ['reading', 'paused'], true) || !$this->page_count) {
             return null;
         }
 
@@ -153,4 +170,5 @@ class Book extends Model
         $genre = $this->primaryGenre();
         return $genre ? $genre->icon : '📖';
     }
+    
 }

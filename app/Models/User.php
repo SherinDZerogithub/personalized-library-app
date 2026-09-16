@@ -67,12 +67,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Get books the user has read.
-     * Note: 'owned' status is used to signify a finished book.
+     * Get books the user has finished reading.
      */
     public function readBooks(): BelongsToMany
     {
-        return $this->books()->wherePivot('status', 'owned');
+        return $this->books()->wherePivotNotNull('finished_at');
     }
 
     /**
@@ -83,12 +82,22 @@ class User extends Authenticatable
         return $this->books()->wherePivot('status', 'reading');
     }
 
-    /**
-     * Get books on the user's wishlist.
-     */
-    public function wishlistBooks(): BelongsToMany
+    /** Get books on the user's want-to-read list. */
+    public function wantToReadBooks(): BelongsToMany
     {
-        return $this->books()->wherePivot('status', 'wishlist');
+        return $this->books()->wherePivot('status', 'want_to_read');
+    }
+
+    /** Get books the user has paused. */
+    public function pausedBooks(): BelongsToMany
+    {
+        return $this->books()->wherePivot('status', 'paused');
+    }
+
+    /** Get books the user did not finish. */
+    public function dnfBooks(): BelongsToMany
+    {
+        return $this->books()->wherePivot('status', 'dnf');
     }
 
     /**
@@ -118,10 +127,11 @@ class User extends Authenticatable
         $userBooks = $this->books()->get();
 
         $totalBooks = $userBooks->count();
-        // Assuming 'owned' status signifies a finished book. Adjust if your logic differs.
-        $finishedBooks = $userBooks->where('pivot.status', 'owned')->count();
+        $finishedBooks = $userBooks->whereNotNull('pivot.finished_at')->count();
         $readingNow = $userBooks->where('pivot.status', 'reading')->count();
-        $wishlist = $userBooks->where('pivot.status', 'wishlist')->count();
+        $wantToRead = $userBooks->where('pivot.status', 'want_to_read')->count();
+        $paused = $userBooks->where('pivot.status', 'paused')->count();
+        $dnf = $userBooks->where('pivot.status', 'dnf')->count();
 
         // Average rating for books user has rated
         $ratedBooks = $userBooks->whereNotNull('pivot.rating');
@@ -132,13 +142,13 @@ class User extends Authenticatable
         // Total pages read across all books (sum of current_page for all entries)
         $pagesRead = $userBooks->sum('pivot.current_page');
 
-        // Calculate completion rate: percentage of owned books that are finished
+        // Calculate completion rate from books explicitly marked as finished.
         $completionRate = $totalBooks > 0 ? round(($finishedBooks / $totalBooks) * 100, 1) : 0;
 
         // Calculate average pages per day for finished books
         $avgPagesPerDay = 0;
         $finishedAndDatedBooks = $userBooks->filter(function ($book) {
-            return $book->pivot->status === 'owned' && $book->pivot->started_at && $book->pivot->finished_at && $book->page_count;
+            return $book->pivot->started_at && $book->pivot->finished_at && $book->page_count;
         });
 
         if ($finishedAndDatedBooks->isNotEmpty()) {
@@ -169,7 +179,9 @@ class User extends Authenticatable
             // New stat: Completion Rate
             'completion_rate' => $completionRate,
             'reading' => $readingNow,
-            'wishlist' => $wishlist,
+            'want_to_read' => $wantToRead,
+            'paused' => $paused,
+            'dnf' => $dnf,
             'avg_rating' => $avgRating,
             'avg_pages_per_day' => $avgPagesPerDay,
             'pages_read' => $pagesRead,

@@ -14,15 +14,17 @@ class LibraryHelper
      */
     public static function getUserReadingStats(User $user): array
     {
-        $books = $user->books();
-        
         return [
-            'total' => $books->count(),
-            'finished' => $books->wherePivot('status', 'owned')->count(),
-            'reading' => $books->wherePivot('status', 'reading')->count(),
-            'wishlist' => $books->wherePivot('status', 'wishlist')->count(),
-            'pages_read' => $books->wherePivotNotNull('current_page')->get()->sum('pivot.current_page'),
-            'avg_rating' => $books->wherePivotNotNull('rating')->get()->avg('pivot.rating') ?? 0,
+            // Each call starts with a new relation query. Reusing one relation here
+            // accumulates the previous wherePivot constraints (e.g. owned AND reading).
+            'total' => $user->books()->count(),
+            'finished' => $user->books()->wherePivotNotNull('finished_at')->count(),
+            'reading' => $user->books()->wherePivot('status', 'reading')->count(),
+            'want_to_read' => $user->books()->wherePivot('status', 'want_to_read')->count(),
+            'paused' => $user->books()->wherePivot('status', 'paused')->count(),
+            'dnf' => $user->books()->wherePivot('status', 'dnf')->count(),
+            'pages_read' => $user->books()->wherePivotNotNull('current_page')->sum('book_user.current_page'),
+            'avg_rating' => $user->books()->wherePivotNotNull('rating')->avg('book_user.rating') ?? 0,
         ];
     }
 
@@ -249,7 +251,7 @@ class LibraryHelper
      */
     public static function getReadingGoalProgress(User $user, int $goal): array
     {
-        $finishedCount = $user->books()->wherePivot('status', 'owned')->count();
+        $finishedCount = $user->books()->wherePivotNotNull('finished_at')->count();
         $percentage = min(100, ($finishedCount / $goal) * 100);
 
         return [

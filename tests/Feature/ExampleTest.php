@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Book;
 use App\Models\Genre;
 use App\Models\User;
+use App\Http\Helpers\LibraryHelper;
 use App\Services\RecommendationService;
 use Database\Seeders\GenreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,6 +84,7 @@ class ExampleTest extends TestCase
             'title' => 'A Test Book',
             'author' => 'A. Writer',
             'genre' => 'Fiction',
+            'page_count' => 100,
             'status' => 'reading',
         ])->assertRedirect();
 
@@ -96,6 +98,7 @@ class ExampleTest extends TestCase
 
         $this->patch("/books/{$book->id}", [
             'status' => 'owned',
+            'current_page' => 100,
             'rating' => 5,
             'notes' => 'Loved it.',
         ])->assertRedirect();
@@ -104,6 +107,85 @@ class ExampleTest extends TestCase
             'status' => 'owned',
             'rating' => 5,
         ]);
+    }
+
+    public function test_moving_an_incomplete_book_to_owned_does_not_mark_it_finished(): void
+    {
+        $book = Book::create(['title' => 'Still Reading', 'page_count' => 500]);
+        $this->reader->books()->attach($book, [
+            'status' => 'reading',
+            'current_page' => 120,
+        ]);
+
+        $this->patch("/books/{$book->id}", [
+            'status' => 'owned',
+            'current_page' => 120,
+        ])->assertRedirect();
+
+        $libraryBook = $this->reader->books()->findOrFail($book->id);
+        $this->assertSame('owned', $libraryBook->pivot->status);
+        $this->assertNull($libraryBook->pivot->finished_at);
+        $this->assertNull($libraryBook->pivot->rating);
+        $this->assertSame(0, $this->reader->readBooks()->count());
+
+        $this->patch("/books/{$book->id}/rate", ['rating' => 5])
+            ->assertSessionHas('error');
+    }
+
+    public function test_finishing_the_last_page_marks_a_book_finished(): void
+    {
+        $book = Book::create(['title' => 'Finished Book', 'page_count' => 500]);
+        $this->reader->books()->attach($book, [
+            'status' => 'reading',
+            'current_page' => 499,
+        ]);
+
+        $this->patch("/books/{$book->id}", [
+            'status' => 'owned',
+            'current_page' => 500,
+        ])->assertRedirect();
+
+        $libraryBook = $this->reader->books()->findOrFail($book->id);
+        $this->assertNotNull($libraryBook->pivot->finished_at);
+        $this->assertSame(1, $this->reader->readBooks()->count());
+    }
+
+    public function test_moving_a_finished_book_back_to_reading_clears_its_completion_date(): void
+    {
+        $book = Book::create(['title' => 'Read Again', 'page_count' => 500]);
+        $this->reader->books()->attach($book, [
+            'status' => 'owned',
+            'current_page' => 500,
+            'finished_at' => now(),
+        ]);
+
+        $this->patch("/books/{$book->id}", [
+            'status' => 'reading',
+            'current_page' => 500,
+        ])->assertRedirect();
+
+        $libraryBook = $this->reader->books()->findOrFail($book->id);
+        $this->assertSame('reading', $libraryBook->pivot->status);
+        $this->assertNull($libraryBook->pivot->finished_at);
+        $this->assertSame(0, $this->reader->readBooks()->count());
+    }
+
+    public function test_reading_stats_use_independent_relation_queries(): void
+    {
+        $finished = Book::create(['title' => 'Finished']);
+        $reading = Book::create(['title' => 'Reading', 'page_count' => 100]);
+        $wishlist = Book::create(['title' => 'Wishlist']);
+        $this->reader->books()->attach($finished, ['status' => 'owned', 'finished_at' => now()]);
+        $this->reader->books()->attach($reading, ['status' => 'reading', 'current_page' => 25]);
+        $this->reader->books()->attach($wishlist, ['status' => 'wishlist']);
+
+        $stats = LibraryHelper::getUserReadingStats($this->reader);
+
+        $this->assertSame(3, $stats['total']);
+        $this->assertSame(1, $stats['finished']);
+        $this->assertSame(1, $stats['reading']);
+        $this->assertSame(1, $stats['wishlist']);
+        $this->assertSame(25, $stats['pages_read']);
     }
 
     public function test_re_adding_the_same_title_and_author_reuses_the_existing_book(): void
@@ -161,7 +243,7 @@ class ExampleTest extends TestCase
         $this->get("/books/{$book->id}")
             ->assertOk()
             ->assertSee('50 of 200 pages · 25%')
-            ->assertSee('detail-rating-5');
+            ->assertDontSee('detail-rating-5');
     }
 
     public function test_page_fields_are_limited_to_books_being_read(): void

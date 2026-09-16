@@ -9,14 +9,14 @@
                 <span class="icon">{{ $book->icon }}</span>
             </div>
         @endif
-        <div class="status-pill">{{ $book->pivot->status }}</div>
+        <div class="status-pill">{{ \App\Models\Book::STATUSES[$book->pivot->status] ?? ucfirst($book->pivot->status) }}</div>
     </div>
     <div class="card-body">
         <h3 class="title">{{ $book->title }}</h3>
         <p class="author">{{ $book->author ?: 'Unknown Author' }}</p>
         <x-owner-count :count="$book->owners_count" />
 
-        @if($book->pivot->status === 'reading' && $book->page_count > 0)
+        @if(in_array($book->pivot->status, ['reading', 'paused'], true) && $book->page_count > 0)
             <div class="progress-bar">
                 <div class="progress-fill" style="width: {{ $book->reading_progress ?? 0 }}%;"></div>
             </div>

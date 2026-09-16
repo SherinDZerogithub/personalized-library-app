@@ -57,9 +57,9 @@
                 <input type="hidden" name="google_books_id" value="{{ $book['google_books_id'] }}">
                 <label for="detail-status">Add to</label>
                 <select id="detail-status" name="status">
-                    <option value="wishlist">Wishlist</option>
-                    <option value="reading">Reading now</option>
-                    <option value="owned">Owned / finished</option>
+                    @foreach(\App\Models\Book::STATUSES as $s => $label)
+                        <option value="{{ $s }}">{{ $label }}</option>
+                    @endforeach
                 </select>
                 <button class="primary">Add to my library</button>
             </form>

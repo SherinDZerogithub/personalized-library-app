@@ -332,8 +332,7 @@ final readonly class RecommendationService
         return Cache::remember($cacheKey, 3600, function () use ($genre, $limit, $user) {
             return Book::query()
                 ->whereHas('genres', function ($query) use ($genre) {
-                    $query->where('genres.id', $genre->id)
-                        ->orWhere('book_genre.primary', true);
+                    $query->where('genres.id', $genre->id);
                 })
                 ->withCount('owners')
                 ->when($user instanceof User, function ($query) use ($user) {

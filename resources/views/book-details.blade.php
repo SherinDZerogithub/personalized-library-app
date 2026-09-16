@@ -22,14 +22,14 @@
     @if(session('error')) <div class="notice error">{{ session('error') }}</div> @endif
     @if($errors->any()) <div class="notice error">{{ $errors->first() }}</div> @endif
     <div class="book-details">
-        <div style="min-width:200px;">
-            <div class="cover tone-{{ ($book->id % 5) + 1 }}" style="height:300px;">
+        <div class="book-details-cover">
+            <div class="cover detail-cover tone-{{ ($book->id % 5) + 1 }}">
                 @if($book->cover_url)<img src="{{ $book->cover_url }}" alt="">@else<span>{{ strtoupper(substr($book->title, 0, 1)) }}</span><small>{{ $book->genre ?: 'Book' }}</small>@endif
             </div>
         </div>
-        <div style="flex:1;">
-            <h1 style="font:700 36px var(--serif);margin:0 0 8px;">{{ $book->title }}</h1>
-            <p style="font-size:18px;color:var(--muted);">{{ $book->author ?: 'Unknown author' }}</p>
+        <div class="detail-copy">
+            <h1>{{ $book->title }}</h1>
+            <p class="detail-author">{{ $book->author ?: 'Unknown author' }}</p>
             <x-owner-count :count="$book->owners_count" />
             @php($detailGenres = $book->genres->pluck('name')->whenEmpty(fn ($genres) => $genres->merge(preg_split('/\s*,\s*/', $book->genre ?? '', -1, PREG_SPLIT_NO_EMPTY))))
             @if($detailGenres->isNotEmpty())
@@ -40,21 +40,26 @@
                 </div>
             @endif
             @if($book->published_year)<span class="pill" style="margin-left:8px;">{{ $book->published_year }}</span>@endif
+            @if($book->page_count)<span class="pill" style="margin-left:8px;">{{ $book->page_count }} pages</span>@endif
             @if($book->isbn)<span class="pill" style="margin-left:8px;">ISBN: {{ $book->isbn }}</span>@endif
             
             @if($isOwned)
-                <div style="margin:20px 0;">
-                    <span class="pill">Status: {{ ucfirst($userStatus) }}</span>
+                <div class="detail-meta">
+                    <span class="pill">Status: {{ \App\Models\Book::STATUSES[$userStatus] ?? ucfirst($userStatus) }}</span>
                     @if($userRating)<span class="pill" style="margin-left:8px;">Rating: {{ str_repeat('★', $userRating) }}</span>@endif
                 </div>
-                <form method="post" action="{{ route('books.update', $book) }}" style="margin-top:16px;">
+                <form method="post" action="{{ route('books.update', $book) }}" class="reading-update-form">
                     @csrf @method('PATCH')
-                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                        <select name="status">
-                            @foreach(['reading','owned','wishlist'] as $s)
-                            <option value="{{ $s }}" @selected($userStatus === $s)>{{ ucfirst($s) }}</option>
+                    <div class="reading-controls">
+                        <label class="reading-control">
+                            <span>Reading status</span>
+                            <select name="status">
+                            @foreach(\App\Models\Book::STATUSES as $s => $label)
+                            <option value="{{ $s }}" @selected($userStatus === $s)>{{ $label }}</option>
                             @endforeach
-                        </select>
+                            </select>
+                        </label>
+                        @if($isFinished)
                         <fieldset class="rating-field">
                             <legend>Your rating</legend>
                             <div class="star-picker">
@@ -66,15 +71,17 @@
                             <input class="clear-rating-input" type="radio" name="rating" value="" id="detail-rating-0" @checked(!$userRating)>
                             <label class="clear-rating" for="detail-rating-0">Clear rating</label>
                         </fieldset>
+                        @endif
                         @if($book->page_count)
-                        <label data-reading-fields @if($userStatus !== 'reading') hidden @endif>
-                            Current page
+                        <label class="reading-control page-control" data-reading-fields @if(!in_array($userStatus, ['reading', 'paused'], true)) hidden @endif>
+                            <span>Current page <em>of {{ $book->page_count }}</em></span>
                             <input type="number" name="current_page" value="{{ $currentPage }}" min="0" max="{{ $book->page_count }}" placeholder="Page">
+                            <small>Entering {{ $book->page_count }} marks this book as Finished.</small>
                         </label>
                         @endif
-                        <button class="primary small">Update</button>
+                        <button class="primary reading-update-button">Save progress</button>
                     </div>
-                    @if($userStatus === 'reading' && $book->page_count)
+                    @if(in_array($userStatus, ['reading', 'paused'], true) && $book->page_count)
                     <div class="progress-bar detail-progress"><div class="fill" style="width:{{ $readingProgress ?? 0 }}%"></div></div>
                     <p class="progress-label">{{ $currentPage ?? 0 }} of {{ $book->page_count }} pages · {{ $readingProgress ?? 0 }}%</p>
                     @endif
@@ -86,7 +93,7 @@
             @else
                 <form method="post" action="{{ route('recommendations.add', $book) }}" style="margin-top:16px;">
                     @csrf
-                    <button class="primary">Add to wishlist</button>
+                    <button class="primary">Add to Want to Read</button>
                 </form>
             @endif
         </div>
@@ -147,5 +154,20 @@
     </section>
     @endif
 </main>
+<script>
+    document.querySelectorAll('.reading-update-form').forEach((form) => {
+        const status = form.querySelector('select[name="status"]');
+        const readingFields = form.querySelector('[data-reading-fields]');
+
+        if (!status || !readingFields) return;
+
+        const toggleReadingFields = () => {
+            readingFields.hidden = !['reading', 'paused'].includes(status.value);
+        };
+
+        status.addEventListener('change', toggleReadingFields);
+        toggleReadingFields();
+    });
+</script>
 </body>
 </html>

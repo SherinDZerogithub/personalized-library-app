@@ -4,17 +4,39 @@ import './bootstrap';
 document.addEventListener('DOMContentLoaded', () => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Let the little owner-count eyes follow the pointer without moving beyond the eye.
+    // Let the little owner-count eyes follow the pointer, and glance around on their own when idle.
     const ownerEyes = document.querySelectorAll('.owner-count svg');
     if (ownerEyes.length && !prefersReducedMotion) {
+        const RANGE = 3; // px of pupil travel — raise/lower to make the wander bigger/smaller
+        let idleTimer = null;
+        let idleAngle = 0;
+
+        const setGaze = (angle) => {
+            ownerEyes.forEach((eye) => {
+                eye.style.setProperty('--eye-x', `${Math.cos(angle) * RANGE}px`);
+                eye.style.setProperty('--eye-y', `${Math.sin(angle) * RANGE}px`);
+            });
+        };
+
+        const startIdleGlance = () => {
+            clearInterval(idleTimer);
+            idleTimer = setInterval(() => {
+                idleAngle += (Math.random() * 2 - 1) * 1.4;
+                setGaze(idleAngle);
+            }, 1400);
+        };
+
         document.addEventListener('pointermove', (event) => {
             ownerEyes.forEach((eye) => {
                 const box = eye.getBoundingClientRect();
                 const angle = Math.atan2(event.clientY - (box.top + box.height / 2), event.clientX - (box.left + box.width / 2));
-                eye.style.setProperty('--eye-x', `${Math.cos(angle) * 1.8}px`);
-                eye.style.setProperty('--eye-y', `${Math.sin(angle) * 1.8}px`);
+                eye.style.setProperty('--eye-x', `${Math.cos(angle) * RANGE}px`);
+                eye.style.setProperty('--eye-y', `${Math.sin(angle) * RANGE}px`);
             });
+            startIdleGlance();
         }, { passive: true });
+
+        startIdleGlance();
     }
 
     document.querySelectorAll('.stats strong').forEach((el) => {
@@ -38,7 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Page progress is relevant only while a book is actively being read.
+    // Paused books remain in progress, so readers can retain and update the
+    // page where they stopped before resuming.
     document.querySelectorAll('form:has([data-reading-fields])').forEach((form) => {
         const status = form.querySelector('select[name="status"]');
         const readingFields = form.querySelectorAll('[data-reading-fields]');
@@ -46,7 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const syncReadingFields = () => {
             readingFields.forEach((field) => {
-                field.hidden = status.value !== 'reading';
+                field.hidden = !['reading', 'paused'].includes(status.value);
             });
         };
 

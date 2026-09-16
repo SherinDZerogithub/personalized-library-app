@@ -35,7 +35,7 @@ class DatabaseSeeder extends Seeder
         $books = Book::take(3)->get();
         foreach ($books as $i => $book) {
             $user->books()->syncWithoutDetaching([$book->id => [
-                'status' => ['reading', 'owned', 'wishlist'][$i],
+                'status' => ['reading', 'finished', 'want_to_read'][$i],
                 'rating' => $i === 1 ? 5 : null,
             ]]);
         }

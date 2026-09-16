@@ -21,7 +21,8 @@ class LibraryController extends Controller
     {
         $reader = $this->reader();
         $query = $reader->books()->with('genres')->withCount('owners')->orderByPivot('created_at', 'desc');
-        if ($request->filled('status') && in_array($request->status, ['owned', 'reading', 'wishlist'])) {
+                                                                   // array keys -extract only these values from the request and check if they are in the array keys of Book::STATUSES               
+        if ($request->filled('status') && in_array($request->status, array_keys(\App\Models\Book::STATUSES)))  {
             $query->wherePivot('status', $request->status);
         }
         $activeGenre = null;
@@ -68,7 +69,11 @@ class LibraryController extends Controller
             'reader' => $reader,
             'books' => $query->get(),
             'wishlistBooks' => $reader->books()
-                ->wherePivot('status', 'wishlist')
+            // pivot means the intermediate table that connects users and books, which is typically named book_user in this case. The wherePivot method allows filtering based on columns in that pivot table.
+            // The wherePivot('status', 'want_to_read') condition filters the books to only those that the user has marked as "want to read" in their library.
+            // The get(['books.id']) part specifies that only the id column from the books table should be retrieved, which is more efficient than fetching all columns.
+            // The map function transforms the collection of Book models into an array of associative arrays, each containing the book's id and a URL to view the book's details. The route('books.show', $book) generates a URL for the book's detail page based on its id.
+                ->wherePivot('status', 'want_to_read')
                 ->get(['books.id'])
                 ->map(fn(Book $book): array => [
                     'id' => $book->id,
@@ -98,6 +103,10 @@ class LibraryController extends Controller
 
     public function store(Request $request, BookMetadataService $metadata): RedirectResponse
     {
+        // Validate the incoming request data. The validation rules ensure that the provided data meets certain criteria before proceeding with further processing.
+        // pivoted data is the data that is stored in the pivot table (book_user) that connects users and books. The status field is validated to ensure it is one of the allowed values defined in the Book::STATUSES constant. This prevents invalid statuses from being stored in the database.
+        // The title field is required if the isbn field is not provided, ensuring that at least one of these identifiers is present for the book.
+        // is this where they store the books that newly entered? answer: yes, this is where the books are stored in the database after validation and processing. The store method handles the creation or updating of book records based on the provided data, including fetching metadata from external sources if necessary.
         $data = $request->validate([
             'title' => ['required_without:isbn', 'nullable', 'string', 'max:255'],
             'author' => ['nullable', 'string', 'max:255'],
@@ -108,7 +117,8 @@ class LibraryController extends Controller
             'google_books_id' => ['nullable', 'string', 'max:255'],
             'cover_url' => ['nullable', 'url', 'max:2000'],
             'page_count' => ['nullable', 'integer', 'min:1'],
-            'status' => ['required', 'in:owned,reading,wishlist'],
+            // The status field is validated to ensure it is one of the allowed values defined in the Book::STATUSES constant. This prevents invalid statuses from being stored in the database.
+            'status' => ['required', 'in:want_to_read,reading,finished,paused,dnf'],
         ]);
 
         $status = $data['status'];
@@ -122,15 +132,18 @@ class LibraryController extends Controller
                     'google_books_id' => 'The selected book details could not be refreshed. Please try again.',
                 ]);
             }
+            // Merge the found metadata with the provided data, giving priority to non-null and non-empty values from the request. This ensures that any additional information provided by the user is preserved while still enriching the book record with metadata from Google Books.
             $data = array_merge($found, array_filter($data, fn($value) => $value !== null && $value !== ''));
         } elseif (!empty($data['isbn'])) {
+            // If the Google Books ID is not provided but an ISBN is, attempt to fetch metadata based on the ISBN. This allows users to add books using either identifier, enhancing flexibility in how books can be added to the library.
             $found = $metadata->findByIsbn($data['isbn']);
             if ($found === null) {
+                // If no book is found for the provided ISBN, return the user back to the form with an error message. This informs the user that the ISBN they entered did not yield any results, prompting them to check the ISBN or provide additional information.
                 return back()->withInput()->withErrors(['isbn' => 'No book was found for that ISBN.']);
             }
             $data = array_merge($found, array_filter($data, fn($value) => $value !== null && $value !== ''));
         }
-
+        // The following block of code handles the creation or updating of the book record in the database. It first checks if a book with the provided Google Books ID or ISBN already exists. If it does, it updates that record; if not, it attempts to find a matching book based on the title and author. If no match is found, a new book record is created. This ensures that duplicate entries are avoided and that existing records are enriched with any new information provided by the user.
         $book = !empty($data['google_books_id'])
             ? Book::updateOrCreate(['google_books_id' => $data['google_books_id']], $data)
             : (!empty($data['isbn'])
@@ -141,8 +154,12 @@ class LibraryController extends Controller
         $book->save();
         $this->syncGenres($book, $data['genres'] ?? $data['genre'] ?? null);
 
-        $alreadyOwned = $reader->books()->whereKey($book->id)->exists();
-        $reader->books()->syncWithoutDetaching([$book->id => ['status' => $status]]);
+        // Check if the book is already in the user's library. If it is, we update its status; if not, we add it to the library with the specified status. The syncWithoutDetaching method is used to add or update the pivot table entry without removing any existing entries for other books. This ensures that the user's library remains intact while allowing for updates to individual book statuses.
+        $existingEntry = $reader->books()->whereKey($book->id)->first();
+        $alreadyOwned = $existingEntry !== null;
+        $reader->books()->syncWithoutDetaching([
+            $book->id => $this->initialStatusPivotData($status, $existingEntry?->pivot->started_at),
+        ]);
         Cache::flush();
 
         $message = $alreadyOwned
@@ -154,6 +171,9 @@ class LibraryController extends Controller
 
     public function metadata(Request $request, BookMetadataService $metadata): JsonResponse
     {
+        // Validate the incoming request data. The validation rules ensure that the provided data meets certain criteria before proceeding with further processing.
+        // Qestion: what wa in the update validaition field if this is validation again: answer: The validation rules in the update method are similar to those in the metadata method, but they are tailored to the specific requirements of updating an existing book record. In the update method, the status field is required and must be one of the allowed values defined in the Book::STATUSES constant. The rating field is optional but must be an integer between 1 and 5 if provided. The notes field is optional and can be a string with a maximum length of 2000 characters. The current_page field is optional but must be an integer between 0 and the book's page count if provided. These rules ensure that any updates to a book's details are valid and consistent with the application's data model.
+        // Q: so what is in this method Answer: The metadata method is responsible for fetching book metadata based on user input, such as title, author, genre, publisher, or published year. It validates the incoming request data to ensure that at least one of these fields is provided and meets the specified criteria. After validation, it constructs a search query using the provided field and value, along with appropriate qualifiers for the Google Books API. The method then attempts to fetch matching book metadata from the external service. If successful, it returns a JSON response containing the found books; if not, it logs a warning and returns an error message in the JSON response. This method allows users to search for books and retrieve relevant metadata to add to their library.
         $data = $request->validate([
             'field' => ['nullable', 'in:title,author,genre,publisher,published_year'],
             'value' => ['required_without:title', 'nullable', 'string', 'min:2', 'max:255'],
@@ -190,7 +210,7 @@ class LibraryController extends Controller
     public function update(Request $request, Book $book): RedirectResponse
     {
         $data = $request->validate([
-            'status' => ['required', 'in:owned,reading,wishlist'],
+            'status' => ['required', 'in:want_to_read,reading,finished,paused,dnf'],
             'rating' => ['nullable', 'integer', 'between:1,5'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'current_page' => ['nullable', 'integer', 'min:0', 'max:' . ($book->page_count ?? PHP_INT_MAX)],
@@ -199,11 +219,27 @@ class LibraryController extends Controller
         $reader = $this->reader();
         $this->authorize('update', $book);
         $libraryBook = $reader->books()->whereKey($book->id)->firstOrFail();
-        if ($data['status'] === 'reading' && !$libraryBook->pivot->started_at) {
+
+        $hasReachedLastPage = $book->page_count !== null
+            && array_key_exists('current_page', $data)
+            && $data['current_page'] !== null
+            && $data['current_page'] >= $book->page_count;
+
+        if ($hasReachedLastPage) {
+            $data['status'] = 'finished';
+        }
+
+        // Paused means the reader has started this book and intends to resume.
+        // Preserve the current page for both Reading and Paused states.
+        if (in_array($data['status'], ['reading', 'paused'], true) && !$libraryBook->pivot->started_at) {
             $data['started_at'] = now();
         }
-        if ($data['status'] === 'owned' && $libraryBook->pivot->status === 'reading' && !$libraryBook->pivot->finished_at) {
+        if ($data['status'] === 'finished' && !$libraryBook->pivot->finished_at) {
             $data['finished_at'] = now();
+        }
+
+        if (array_key_exists('rating', $data) && !$libraryBook->pivot->finished_at && !isset($data['finished_at'])) {
+            unset($data['rating']);
         }
 
         $reader->books()->updateExistingPivot($book->id, $data);
@@ -226,7 +262,7 @@ class LibraryController extends Controller
 
         $libraryBook = $reader->books()->whereKey($book->id)->firstOrFail();
 
-        if ($libraryBook->pivot->status === 'owned') {
+        if ($libraryBook->pivot->finished_at) {
             $reader->books()->updateExistingPivot($book->id, ['rating' => $data['rating']]);
             Cache::flush();
             return back()->with('success', 'Your rating for "' . $book->title . '" has been saved.');
@@ -249,13 +285,12 @@ class LibraryController extends Controller
     {
         $reader = $this->reader();
         $alreadyOwned = $reader->books()->whereKey($book->id)->exists();
-        $reader->books()->syncWithoutDetaching([$book->id => ['status' => 'wishlist']]);
+        $reader->books()->syncWithoutDetaching([$book->id => ['status' => 'want_to_read']]);
         Cache::flush();
 
         $message = $alreadyOwned
-            ? "“{$book->title}” is already in your library. We kept it in your wishlist."
-            : "“{$book->title}” was added to your wishlist.";
-
+            ? "“{$book->title}” is already in your library. We kept it on your want-to-read list."
+            : "“{$book->title}” was added to your want-to-read list.";
         return back()->with('success', $message);
     }
 
@@ -286,7 +321,7 @@ class LibraryController extends Controller
     {
         $data = $request->validate([
             'google_books_id' => ['required', 'string'],
-            'status' => ['required', 'in:owned,reading,wishlist'],
+            'status' => ['required', 'in:want_to_read,reading,finished,paused,dnf'],
         ]);
 
         $reader = $this->reader();
@@ -310,8 +345,11 @@ class LibraryController extends Controller
             }
         }
 
-        $alreadyOwned = $reader->books()->whereKey($book->id)->exists();
-        $reader->books()->syncWithoutDetaching([$book->id => ['status' => $data['status']]]);
+        $existingEntry = $reader->books()->whereKey($book->id)->first();
+        $alreadyOwned = $existingEntry !== null;
+        $reader->books()->syncWithoutDetaching([
+            $book->id => $this->initialStatusPivotData($data['status'], $existingEntry?->pivot->started_at),
+        ]);
         Cache::flush();
 
         $message = $alreadyOwned
@@ -350,6 +388,7 @@ class LibraryController extends Controller
             'similarBooks' => $recommendations->similarToBook($book),
             'userStatus' => $libraryBook?->pivot->status,
             'userRating' => $libraryBook?->pivot->rating,
+            'isFinished' => $libraryBook?->pivot->finished_at !== null,
             'currentPage' => $libraryBook?->pivot->current_page,
             'readingProgress' => $libraryBook?->reading_progress,
             'reader' => $reader,
@@ -404,12 +443,29 @@ class LibraryController extends Controller
         return $query->first();
     }
 
+    /**
+     * New Reading and Paused entries have both been started. A paused entry can
+     * therefore resume naturally, even when it was first added in that state.
+     */
+    private function initialStatusPivotData(string $status, mixed $startedAt = null): array
+    {
+        $data = ['status' => $status];
+
+        if (in_array($status, ['reading', 'paused'], true) && !$startedAt) {
+            $data['started_at'] = now();
+        }
+
+        return $data;
+    }
+
     private function statusLabel(string $status): string
     {
         return match ($status) {
-            'reading' => 'Reading',
-            'owned' => 'Owned',
-            'wishlist' => 'Wishlist',
+            'want_to_read' => 'Want to Read',
+            'reading' => 'Currently Reading',
+            'finished' => 'Finished',
+            'paused' => 'Paused',
+            'dnf' => 'DNF',
             default => ucfirst($status),
         };
     }
